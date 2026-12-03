@@ -36,7 +36,10 @@ export function uploadRecording(
 ): Promise<{ id: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/meetings/upload");
+    // Large bodies bypass the Next dev proxy (it resets uploads after ~30 s). In production Caddy serves /api
+    // from the same origin, so NEXT_PUBLIC_API_ORIGIN stays unset.
+    xhr.open("POST", `${process.env.NEXT_PUBLIC_API_ORIGIN ?? ""}/api/meetings/upload`);
+    xhr.withCredentials = true;
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress((e.loaded / e.total) * 100);
     xhr.onload = () => {
       let data: unknown = null;

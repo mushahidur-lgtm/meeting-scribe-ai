@@ -67,3 +67,48 @@ def test_production_requires_secrets(env, monkeypatch):
     get_settings.cache_clear()
     with pytest.raises(RuntimeError), TestClient(create_app()):
         pass
+
+
+def test_production_rejects_placeholder_secret_and_fake_providers(env, monkeypatch):
+    import pytest
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("ADMIN_PASSWORD", "pw12345")
+    monkeypatch.setenv("SESSION_SECRET", "change-me-to-a-long-random-string")
+    get_settings.cache_clear()
+    with pytest.raises(RuntimeError, match="SESSION_SECRET.*SUMMARY_PROVIDER"), TestClient(create_app()):
+        pass
+
+
+def test_rate_limit_uses_forwarded_client_not_proxy(client, monkeypatch):
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "1")
+    get_settings.cache_clear()
+    for _ in range(10):
+        client.post("/api/auth/login", json={"password": "x"}, headers={"x-forwarded-for": "9.9.9.9"})
+    assert client.post("/api/auth/login", json={"password": "x"}, headers={"x-forwarded-for": "9.9.9.9"}).status_code == 429
+    # a different real client behind the same proxy is unaffected
+    assert client.post("/api/auth/login", json={"password": "x"}, headers={"x-forwarded-for": "8.8.8.8"}).status_code == 401
+
+
+def test_successful_logins_do_not_consume_the_failure_budget(client, monkeypatch):
+    monkeypatch.setenv("ADMIN_PASSWORD", "pw12345")
+    get_settings.cache_clear()
+    for _ in range(15):
+        assert client.post("/api/auth/login", json={"password": "pw12345"}).status_code == 200
+
+
+def test_upload_without_content_length_is_refused(client, wav):
+
+    # chunked transfer (no Content-Length) must not be buffered
+    r = client.post("/api/meetings/upload", content=iter([b"x" * 10]), headers={"content-type": "multipart/form-data; boundary=x"})
+    assert r.status_code == 411
+
+
+def test_blank_recipients_and_title_rejected(client, wav, uploaded):
+    r = client.post(f"/api/meetings/{uploaded['id']}/email", json={"to": [" "], "subject": "s", "body": "b"})
+    assert r.status_code == 422
+    r = client.post("/api/meetings/upload", data={"title": "   "}, files={"file": ("a.wav", wav.read_bytes())})
+    assert r.status_code == 422

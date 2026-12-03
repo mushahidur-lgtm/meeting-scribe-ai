@@ -9,12 +9,15 @@ export function useApi<T>(path: string | null, opts?: { refreshMs?: (d: T | null
   const optsRef = useRef(opts);
   optsRef.current = opts;
 
+  const seq = useRef(0);
+
   const load = useCallback(async (silent = false) => {
     if (!path) return;
+    const mine = ++seq.current; // ignore responses that arrive after a newer request was started
     if (!silent) setLoading(true);
-    try { setData(await api<T>(path)); setError(null); }
-    catch (e) { setError((e as Error).message); }
-    finally { setLoading(false); }
+    try { const d = await api<T>(path); if (mine === seq.current) { setData(d); setError(null); } }
+    catch (e) { if (mine === seq.current) setError((e as Error).message); }
+    finally { if (mine === seq.current) setLoading(false); }
   }, [path]);
 
   useEffect(() => { void load(); }, [load]);

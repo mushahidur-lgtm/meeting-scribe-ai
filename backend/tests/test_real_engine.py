@@ -1,5 +1,6 @@
 """Opt-in smoke test of the real FFmpeg + Faster-Whisper path (downloads the `tiny` model once).
 Run with: RUN_WHISPER_SMOKE=1 pytest tests/test_real_engine.py"""
+
 import os
 import subprocess
 
@@ -15,9 +16,27 @@ def test_mp4_upload_to_real_transcription(client, tmp_path, monkeypatch):
     wav = make_wav(tmp_path / "t.wav", 3)
     mp4 = tmp_path / "t.mp4"
     subprocess.run(  # noqa: S603
-        [media.ffmpeg_path(), "-y", "-f", "lavfi", "-i", "color=c=blue:s=160x120:d=3", "-i", str(wav),
-         "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(mp4)],
-        check=True, capture_output=True)
+        [
+            media.ffmpeg_path(),
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=160x120:d=3",
+            "-i",
+            str(wav),
+            "-shortest",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(mp4),
+        ],
+        check=True,
+        capture_output=True,
+    )
     monkeypatch.setenv("TRANSCRIPTION_ENGINE", "faster_whisper")
     monkeypatch.setenv("WHISPER_MODEL", "tiny")
     from app.config import get_settings

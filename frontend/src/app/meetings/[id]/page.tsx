@@ -12,7 +12,7 @@ import { ErrorState, Skeleton } from "@/components/ui/feedback";
 import { api, downloadFile } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import type { Meeting } from "@/lib/types";
-import { fmtDate, fmtDuration } from "@/lib/utils";
+import { fmtDuration, fmtMeetingDate } from "@/lib/utils";
 
 export default function MeetingPage() {
   const { id } = useParams<{ id: string }>();
@@ -35,7 +35,7 @@ export default function MeetingPage() {
   return (
     <>
       <PageHeader title={m.title}
-        subtitle={`${fmtDate(m.meeting_date ?? m.created_at)} · ${fmtDuration(m.recording_duration)} · ${m.original_filename}`}
+        subtitle={`${fmtMeetingDate(m)} · ${fmtDuration(m.recording_duration)} · ${m.original_filename}`}
         actions={<Button variant="danger-ghost" onClick={() => setConfirm(true)} disabled={active && m.processing_status !== "queued"}><Trash2 className="size-4" aria-hidden />Delete meeting</Button>} />
       <div className="mb-6 flex items-center gap-3"><StatusBadge status={m.processing_status} />{m.language && <span className="text-sm text-soft">Language: {m.language}</span>}</div>
 

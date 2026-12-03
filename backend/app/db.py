@@ -59,6 +59,23 @@ def get_db() -> Iterator[Session]:
 
 
 def init_db() -> None:
-    from . import models  # noqa: F401
+    """Apply Alembic migrations up to head (the API and the worker both call this; it is idempotent)."""
+    import time
+    from pathlib import Path
 
-    Base.metadata.create_all(get_engine())
+    from alembic import command
+    from alembic.config import Config
+
+    root = Path(__file__).resolve().parent.parent
+    cfg = Config(str(root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(root / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
+    get_engine()  # ensures the storage directory exists
+    for attempt in range(3):
+        try:
+            command.upgrade(cfg, "head")
+            return
+        except Exception:  # noqa: BLE001 - another process may be migrating concurrently
+            if attempt == 2:
+                raise
+            time.sleep(1 + attempt)

@@ -16,7 +16,7 @@ def enforce_fidelity(data: SummaryData, transcript: str, known_names: list[str])
             val = getattr(item, field)
             if not val or _norm(val) == _norm(NOT_SPECIFIED):
                 setattr(item, field, NOT_SPECIFIED)
-            elif _norm(val) not in hay:
+            elif not re.search(r"(?<!\w)" + re.escape(_norm(val)) + r"(?!\w)", hay):
                 setattr(item, field, NOT_SPECIFIED)
         if not item.status:
             item.status = "Open"

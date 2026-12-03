@@ -51,5 +51,25 @@ class RateLimiter:
             raise HTTPException(status_code=429, detail="Too many requests. Please slow down.")
         q.append(now)
 
+    def blocked(self, key: str, limit: int, window: float = 60.0) -> bool:
+        now = time.monotonic()
+        q = self.hits[key]
+        while q and now - q[0] > window:
+            q.popleft()
+        return len(q) >= limit
+
+    def record(self, key: str) -> None:
+        self.hits[key].append(time.monotonic())
+
 
 limiter = RateLimiter()
+
+
+def client_ip(request: Request) -> str:
+    """Client address, honouring X-Forwarded-For only for the configured number of trusted proxies."""
+    hops = get_settings().trusted_proxy_hops
+    xff = request.headers.get("x-forwarded-for", "")
+    parts = [p.strip() for p in xff.split(",") if p.strip()]
+    if hops > 0 and len(parts) >= hops:
+        return parts[-hops]
+    return request.client.host if request.client else "unknown"

@@ -50,7 +50,7 @@ export default function NotesPage() {
     if (!title.trim()) { toast.error("The meeting title cannot be empty."); return; }
     setBusy("save");
     try {
-      await api(`/meetings/${id}`, { method: "PATCH", json: { title: title.trim(), meeting_date: date ? new Date(date).toISOString() : null, attendees: attendees.split(",").map((a) => a.trim()).filter(Boolean) } });
+      await api(`/meetings/${id}`, { method: "PATCH", json: { title: title.trim(), meeting_date: date ? new Date(`${date}T12:00:00Z`).toISOString() : null, attendees: attendees.split(",").map((a) => a.trim()).filter(Boolean) } });
       setSum(await api<Summary>(`/meetings/${id}/summary`, { method: "PUT", json: sum }));
       setDirty(false); await reloadMeeting(true); toast.success("Meeting notes saved");
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }

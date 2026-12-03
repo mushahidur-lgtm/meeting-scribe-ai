@@ -38,9 +38,12 @@ def me(request: Request):
 
 @router.post("/auth/login")
 def login(body: LoginIn, request: Request, response: Response):
-    security.limiter.check(f"login:{request.client.host if request.client else '?'}", 10)
+    key = f"login:{security.client_ip(request)}"
+    if security.limiter.blocked(key, 10):
+        raise HTTPException(429, "Too many failed attempts. Try again in a minute.")
     s = get_settings()
     if not s.admin_password or not security.check_password(body.password):
+        security.limiter.record(key)
         raise HTTPException(401, "Incorrect password")
     response.set_cookie(
         security.COOKIE, security.make_token(), max_age=security.MAX_AGE, httponly=True, samesite="lax", secure=s.cookie_secure, path="/"

@@ -97,3 +97,51 @@ def test_stale_running_job_is_requeued(client, uploaded):
         j.status, j.heartbeat_at = "running", datetime.now(UTC) - timedelta(minutes=30)
         db.commit()
         assert jobs.claim_next(db).id == j.id
+
+
+def test_worker_survives_meeting_deleted_while_running(client, uploaded, monkeypatch):
+    from app.db import session_factory
+    from app.models import Meeting
+    from app.services import media
+
+    def delete_then_fail(*a, **k):
+        with session_factory()() as other:
+            other.delete(other.get(Meeting, uploaded["id"]))
+            other.commit()
+        raise media.MediaError("gone")
+
+    monkeypatch.setattr(media, "extract_audio", delete_then_fail)
+    run_worker()  # must not raise AttributeError
+
+
+def test_retranscribe_requires_force_when_edited(client, transcribed):
+    t = client.get(f"/api/meetings/{transcribed}/transcript").json()
+    t["segments"][0]["text"] = "mine"
+    client.put(f"/api/meetings/{transcribed}/transcript", json={"segments": t["segments"], "speakers": t["speakers"]})
+    assert client.post(f"/api/meetings/{transcribed}/transcribe").status_code == 409
+    assert client.post(f"/api/meetings/{transcribed}/transcribe", params={"force": "true"}).status_code == 202
+
+
+def test_docx_survives_control_characters(client, transcribed):
+    t = client.get(f"/api/meetings/{transcribed}/transcript").json()
+    t["segments"][0]["text"] = "bad\x00text\x0bhere"
+    client.put(f"/api/meetings/{transcribed}/transcript", json={"segments": t["segments"], "speakers": t["speakers"]})
+    assert client.get(f"/api/meetings/{transcribed}/export/transcript").status_code == 200
+
+
+def test_fidelity_uses_word_boundaries():
+    from app.services.summarize.fidelity import enforce_fidelity
+    from app.services.summarize.schema import ActionItem, SummaryData
+
+    out = enforce_fidelity(SummaryData(action_items=[ActionItem(task="t", assignee="Al")]), "Alice will do it", [])
+    assert out.action_items[0].assignee == "Not specified"
+
+
+def test_migrations_create_all_tables(env):
+    from sqlalchemy import inspect
+
+    from app.db import get_engine, init_db
+
+    init_db()
+    names = set(inspect(get_engine()).get_table_names())
+    assert {"meetings", "transcripts", "meeting_summaries", "email_logs", "jobs", "app_settings", "alembic_version"} <= names

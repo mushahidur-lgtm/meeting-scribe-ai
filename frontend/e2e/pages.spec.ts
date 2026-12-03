@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 test("20 responsive layouts at desktop and tablet widths", async ({ page }) => {
   for (const [name, w, h] of [["desktop", 1280, 800], ["tablet", 768, 1024]] as const) {
@@ -47,4 +50,24 @@ test("dark mode toggles and persists; keyboard focus is visible on nav", async (
 test("unknown meeting shows an error state, not a crash", async ({ page }) => {
   await page.goto("/meetings/ffffffffffffffffffffffffffffffff");
   await expect(page.locator("main").getByRole("alert")).toContainText("Meeting not found");
+});
+
+test("large recording (80 MB) uploads directly to the API", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  const rate = 16000, secs = 2500, data = Buffer.alloc(rate * 2 * secs); // ~80 MB of silence
+  const h = Buffer.alloc(44);
+  h.write("RIFF", 0); h.writeUInt32LE(36 + data.length, 4); h.write("WAVEfmt ", 8);
+  h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(rate, 24);
+  h.writeUInt32LE(rate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write("data", 36); h.writeUInt32LE(data.length, 40);
+  await page.goto("/upload");
+  const big = path.join(os.tmpdir(), "all-hands.wav");
+  fs.writeFileSync(big, Buffer.concat([h, data]));
+  await page.getByTestId("file-input").setInputFiles(big);
+  await page.getByLabel("Meeting title").fill("All hands (large)");
+  await page.getByRole("button", { name: "Upload and transcribe" }).click();
+  await expect(page).toHaveURL(/\/meetings\/[0-9a-f]{32}$/, { timeout: 60_000 });
+  const id = page.url().split("/").pop();
+  await expect(page.getByTestId("status-badge")).toHaveAttribute("data-status", "transcribed", { timeout: 60_000 });
+  await request.delete(`http://127.0.0.1:8100/api/meetings/${id}`);
+  fs.rmSync(big, { force: true });
 });

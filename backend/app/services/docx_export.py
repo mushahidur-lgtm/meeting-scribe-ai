@@ -1,6 +1,7 @@
 """Editable DOCX generation with python-docx."""
 
 import io
+import re
 from datetime import datetime
 
 from docx import Document
@@ -10,6 +11,14 @@ from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
 from ..models import Meeting
+
+_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
+def clean(text: object) -> str:
+    """Strip characters that are illegal in XML 1.0 (python-docx raises on them)."""
+    return _ILLEGAL.sub("", str(text if text is not None else ""))
+
 
 ACCENT = RGBColor(0x1F, 0x3A, 0x5F)
 
@@ -41,7 +50,7 @@ def _base(meeting: Meeting, kind: str) -> Document:
         doc.styles[name].font.name = "Calibri"
     sec = doc.sections[0]
     hp = sec.header.paragraphs[0]
-    hp.text = f"{meeting.title} — {kind}"
+    hp.text = clean(f"{meeting.title} — {kind}")
     hp.runs[0].font.size = Pt(9)
     fp = sec.footer.paragraphs[0]
     fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -68,7 +77,7 @@ def _base(meeting: Meeting, kind: str) -> Document:
     ]
     for k, v in rows:
         c = meta.add_row().cells
-        c[0].text, c[1].text = k, v
+        c[0].text, c[1].text = clean(k), clean(v)
     doc.add_paragraph()
     return doc
 
@@ -79,7 +88,7 @@ def _list_section(doc: Document, heading: str, items: list[str], numbered: bool 
         doc.add_paragraph("Not specified")
         return
     for it in items:
-        doc.add_paragraph(it, style="List Number" if numbered else "List Bullet")
+        doc.add_paragraph(clean(it), style="List Number" if numbered else "List Bullet")
 
 
 def _add_transcript(doc: Document, meeting: Meeting) -> None:
@@ -93,11 +102,11 @@ def _add_transcript(doc: Document, meeting: Meeting) -> None:
         spk = seg.get("speaker")
         label = names.get(spk, spk) if spk else "Speaker"
         p = doc.add_paragraph()
-        h = p.add_run(f"{label} — {fmt_ts(seg.get('start', 0))}")
+        h = p.add_run(clean(f"{label} — {fmt_ts(seg.get('start', 0))}"))
         h.bold = True
         h.font.color.rgb = ACCENT
         p.paragraph_format.space_after = Pt(0)
-        body = doc.add_paragraph(seg.get("text", ""))
+        body = doc.add_paragraph(clean(seg.get("text", "")))
         if seg.get("uncertain"):
             r = body.add_run("  [uncertain transcription]")
             r.italic = True
@@ -111,12 +120,12 @@ def _add_notes(doc: Document, meeting: Meeting) -> None:
         doc.add_paragraph("No meeting notes have been generated.")
         return
     doc.add_heading("Overview", level=2)
-    doc.add_paragraph(s.overview or "Not specified")
+    doc.add_paragraph(clean(s.overview) or "Not specified")
     doc.add_heading("Executive Summary", level=2)
-    doc.add_paragraph(s.executive_summary or "Not specified")
+    doc.add_paragraph(clean(s.executive_summary) or "Not specified")
     if s.detailed_summary:
         doc.add_heading("Detailed Summary", level=2)
-        doc.add_paragraph(s.detailed_summary)
+        doc.add_paragraph(clean(s.detailed_summary))
     _list_section(doc, "Key Discussion Points", s.discussion_points)
     _list_section(doc, "Decisions", s.decisions)
     doc.add_heading("Action Items", level=2)
@@ -128,9 +137,9 @@ def _add_notes(doc: Document, meeting: Meeting) -> None:
             tbl.rows[0].cells[i].paragraphs[0].runs[0].bold = True
         for n, a in enumerate(s.action_items, 1):
             c = tbl.add_row().cells
-            c[0].text, c[1].text = str(n), a.get("task", "")
-            c[2].text, c[3].text = a.get("assignee", "Not specified"), a.get("deadline", "Not specified")
-            c[4].text = a.get("status", "Open")
+            c[0].text, c[1].text = str(n), clean(a.get("task", ""))
+            c[2].text, c[3].text = clean(a.get("assignee", "Not specified")), clean(a.get("deadline", "Not specified"))
+            c[4].text = clean(a.get("status", "Open"))
     else:
         doc.add_paragraph("Not specified")
     _list_section(doc, "Outstanding Questions", s.open_questions)

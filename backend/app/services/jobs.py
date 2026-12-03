@@ -2,6 +2,7 @@
 
 import logging
 import shutil
+import threading
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select, update
@@ -14,7 +15,9 @@ from . import prefs as prefs_svc
 from .transcription import get_engine
 
 log = logging.getLogger("meetingscribe.jobs")
-STALE_AFTER = timedelta(minutes=10)
+STALE_AFTER = timedelta(minutes=30)  # a live worker heartbeats every HEARTBEAT_EVERY seconds
+HEARTBEAT_EVERY = 30
+ACTIVE = ("queued", "extracting", "transcribing")
 
 
 def _now() -> datetime:
@@ -47,6 +50,19 @@ def claim_next(db: Session) -> Job | None:
     return None
 
 
+def _heartbeat(job_id: str, stop: threading.Event) -> None:
+    """Keep the job alive during phases with no progress callbacks (extraction, model load)."""
+    from ..db import session_factory
+
+    while not stop.wait(HEARTBEAT_EVERY):
+        try:
+            with session_factory()() as db:
+                db.execute(update(Job).where(Job.id == job_id, Job.status == "running").values(heartbeat_at=_now()))
+                db.commit()
+        except Exception:  # noqa: BLE001 - heartbeat is best effort
+            log.warning("heartbeat failed for job %s", job_id)
+
+
 def _speaker_label(raw: str, index: int) -> str:
     tail = raw.rsplit("_", 1)[-1]
     return f"Speaker {int(tail) + 1}" if tail.isdigit() else f"Speaker {index + 1}"
@@ -64,7 +80,10 @@ def run_job(db: Session, job: Job) -> None:
         job.status, job.error = "failed", "Recording missing"
         db.commit()
         return
+    job_id, meeting_id = job.id, job.meeting_id
     tmp = s.tmp_dir / job.id
+    stop_hb = threading.Event()
+    threading.Thread(target=_heartbeat, args=(job.id, stop_hb), daemon=True).start()
     try:
         tmp.mkdir(parents=True, exist_ok=True)
         src = s.storage_dir / meeting.recording_path
@@ -119,13 +138,12 @@ def run_job(db: Session, job: Job) -> None:
         log.error("job %s failed: %s", job.id, type(exc).__name__, exc_info=True)  # traceback only; never transcript text
         msg = str(exc) if isinstance(exc, media.MediaError) else f"Transcription failed ({type(exc).__name__})."
         db.rollback()
-        job = db.get(Job, job.id)  # type: ignore[assignment]
-        meeting = db.get(Meeting, job.meeting_id)  # type: ignore[union-attr]
-        job.status, job.error = "failed", msg[:500]  # type: ignore[union-attr]
-        if meeting:
-            meeting.processing_status, meeting.status_detail = "failed", msg[:500]
+        # Core UPDATEs: if the meeting/job were deleted meanwhile these simply match zero rows.
+        db.execute(update(Job).where(Job.id == job_id).values(status="failed", error=msg[:500]))
+        db.execute(update(Meeting).where(Meeting.id == meeting_id).values(processing_status="failed", status_detail=msg[:500]))
         db.commit()
     finally:
+        stop_hb.set()
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -135,7 +153,7 @@ def purge_expired(db: Session) -> int:
     if days <= 0:
         return 0
     cutoff = _now() - timedelta(days=days)
-    old = list(db.scalars(select(Meeting).where(Meeting.created_at < cutoff)))
+    old = list(db.scalars(select(Meeting).where(Meeting.created_at < cutoff, Meeting.processing_status.notin_(ACTIVE))))
     for m in old:
         delete_meeting(db, m)
     return len(old)

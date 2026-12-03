@@ -45,7 +45,8 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     sender_email: str = ""
 
-    rate_limit_per_minute: int = 120
+    rate_limit_per_minute: int = 120  # general per-client limit on all /api requests
+    trusted_proxy_hops: int = 0  # number of reverse proxies in front (Next, Caddy...) that append X-Forwarded-For
     cors_origins: str = ""
 
     @property

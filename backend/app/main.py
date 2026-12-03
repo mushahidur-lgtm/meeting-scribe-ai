@@ -9,13 +9,24 @@ from fastapi.responses import JSONResponse
 from .config import get_settings
 from .db import init_db
 from .routers import meetings, system
+from .security import client_ip, limiter
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     s = get_settings()
-    if s.app_env == "production" and (not s.admin_password or s.session_secret.startswith("dev-")):
-        raise RuntimeError("Production requires ADMIN_PASSWORD and a strong SESSION_SECRET.")
+    if s.app_env == "production":
+        problems = []
+        if not s.admin_password:
+            problems.append("ADMIN_PASSWORD must be set")
+        if len(s.session_secret) < 32 or s.session_secret.lower().startswith(("dev-", "change-me")):
+            problems.append("SESSION_SECRET must be a random string of at least 32 characters")
+        if s.summary_provider == "fake":
+            problems.append("SUMMARY_PROVIDER=fake is for tests/demos only")
+        if s.transcription_engine == "fake":
+            problems.append("TRANSCRIPTION_ENGINE=fake is for tests/demos only")
+        if problems:
+            raise RuntimeError("Unsafe production configuration: " + "; ".join(problems) + ".")
     for d in (s.uploads_dir, s.tmp_dir):
         d.mkdir(parents=True, exist_ok=True)
     for f in s.tmp_dir.glob("up-*"):  # stale partial uploads
@@ -34,6 +45,21 @@ def create_app() -> FastAPI:
         app.add_middleware(
             CORSMiddleware, allow_origins=s.cors_origins.split(","), allow_credentials=True, allow_methods=["*"], allow_headers=["*"]
         )
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        """Request-level limits applied before any body is buffered."""
+        if request.url.path.startswith("/api/") and request.url.path != "/api/health":
+            if limiter.blocked(f"api:{client_ip(request)}", s.rate_limit_per_minute):
+                return JSONResponse({"detail": "Too many requests. Please slow down."}, status_code=429)
+            limiter.record(f"api:{client_ip(request)}")
+        if request.method == "POST" and request.url.path == "/api/meetings/upload":
+            clen = request.headers.get("content-length")
+            if not (clen and clen.isdigit()):
+                return JSONResponse({"detail": "Content-Length is required for uploads."}, status_code=411)
+            if int(clen) > get_settings().max_upload_mb * 1024 * 1024 + 1024 * 1024:
+                return JSONResponse({"detail": f"File exceeds the {get_settings().max_upload_mb} MB limit."}, status_code=413)
+        return await call_next(request)
 
     @app.middleware("http")
     async def headers(request: Request, call_next):

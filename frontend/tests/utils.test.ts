@@ -28,3 +28,10 @@ describe("parseEmails", () => {
     expect(parseEmails("a@b.co\nBcc:x@y.zz").valid).toEqual(["a@b.co"]);
   });
 });
+
+import { fmtDate } from "@/lib/utils";
+describe("fmtDate", () => {
+  it("does not shift the calendar day for a date stored as noon UTC", () => {
+    expect(fmtDate("2026-03-05T12:00:00Z")).toBe("5 Mar 2026");
+  });
+});

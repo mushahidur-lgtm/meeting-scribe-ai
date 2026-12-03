@@ -2,7 +2,7 @@
 import { FileText, NotebookText } from "lucide-react";
 import Link from "next/link";
 import type { Meeting } from "@/lib/types";
-import { fmtDate, fmtDuration } from "@/lib/utils";
+import { fmtDuration, fmtMeetingDate } from "@/lib/utils";
 import { StatusBadge } from "@/components/status";
 
 /** Ledger rows rather than cards: dense, scannable, one row per meeting. */
@@ -17,7 +17,7 @@ export function Ledger({ items }: { items: Meeting[] }) {
               <span className="block truncate font-medium">{m.title}</span>
               <span className="block truncate text-[13px] text-soft">{m.original_filename}</span>
             </span>
-            <span className="text-sm text-soft">{fmtDate(m.meeting_date ?? m.created_at)}</span>
+            <span className="text-sm text-soft">{fmtMeetingDate(m)}</span>
             <span className="text-sm text-soft">{fmtDuration(m.recording_duration)}</span>
             <span><StatusBadge status={m.processing_status} /></span>
             <span className="flex gap-2 text-soft" aria-label={`Transcript ${m.has_transcript ? "available" : "not available"}, summary ${m.has_summary ? "available" : "not available"}`}>

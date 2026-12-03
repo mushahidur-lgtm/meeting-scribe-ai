@@ -43,7 +43,7 @@ export default function UploadPage() {
     if (!ok || !file) return;
     const form = new FormData();
     form.set("file", file); form.set("title", title.trim()); form.set("language", lang);
-    if (date) form.set("meeting_date", new Date(date).toISOString());
+    if (date) form.set("meeting_date", new Date(`${date}T12:00:00Z`).toISOString());
     if (desc.trim()) form.set("description", desc.trim());
     setPct(0); setSubmitError(null);
     abort.current = new AbortController();

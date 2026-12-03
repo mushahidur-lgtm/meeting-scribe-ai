@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -13,7 +14,7 @@ from .. import schemas
 from ..config import get_settings
 from ..db import get_db
 from ..models import EmailLog, Meeting, MeetingSummary
-from ..security import limiter, require_auth
+from ..security import client_ip, limiter, require_auth
 from ..services import docx_export, emailer, jobs, media
 from ..services import prefs as prefs_svc
 from ..services.summarize import SummarizationError, summarize
@@ -49,7 +50,7 @@ def stats(db: Session = Depends(get_db)):
 async def upload(
     request: Request,
     file: UploadFile = File(...),
-    title: str = Form(..., min_length=1, max_length=200),
+    title: str = Form(..., max_length=200),
     meeting_date: datetime | None = Form(None),
     description: str | None = Form(None, max_length=5000),
     language: str | None = Form(None, max_length=8),
@@ -57,7 +58,9 @@ async def upload(
     db: Session = Depends(get_db),
 ):
     s = get_settings()
-    limiter.check(f"upload:{request.client.host if request.client else '?'}", 20)
+    if not title.strip():
+        raise HTTPException(422, "Enter a meeting title.")
+    limiter.check(f"upload:{client_ip(request)}", 20)
     pf = prefs_svc.load(db)
     limit = pf.max_upload_mb * 1024 * 1024
     clen = request.headers.get("content-length")
@@ -85,7 +88,7 @@ async def upload(
         if size == 0:
             raise HTTPException(400, "The uploaded file is empty.")
         try:
-            duration = media.probe(tmp)
+            duration = await run_in_threadpool(media.probe, tmp)
         except media.MediaError as exc:
             raise HTTPException(422, str(exc)) from exc
         mid = uuid.uuid4().hex
@@ -154,17 +157,19 @@ def patch_meeting(mid: str, body: schemas.MeetingPatch, db: Session = Depends(ge
 @router.delete("/meetings/{mid}", status_code=204)
 def delete_meeting(mid: str, db: Session = Depends(get_db)):
     m = _get(db, mid)
-    if m.processing_status in ("extracting", "transcribing"):
+    if m.processing_status in ("queued", "extracting", "transcribing"):
         raise HTTPException(409, "Cannot delete while the recording is being processed.")
     jobs.delete_meeting(db, m)
     return Response(status_code=204)
 
 
 @router.post("/meetings/{mid}/transcribe", status_code=202)
-def transcribe(mid: str, db: Session = Depends(get_db)):
+def transcribe(mid: str, force: bool = False, db: Session = Depends(get_db)):
     m = _get(db, mid)
     if m.processing_status in ("queued", "extracting", "transcribing"):
         raise HTTPException(409, "Already processing.")
+    if m.transcript is not None and m.transcript.edited and not force:
+        raise HTTPException(409, "This transcript has edits that re-transcribing would discard. Retry with force=true to replace it.")
     jobs.enqueue(db, m)
     return _out(m)
 
@@ -239,7 +244,7 @@ def _sum_out(s: MeetingSummary) -> schemas.SummaryIO:
 
 @router.post("/meetings/{mid}/summarize")
 def make_summary(mid: str, body: schemas.SummarizeIn, request: Request, db: Session = Depends(get_db)):
-    limiter.check(f"sum:{request.client.host if request.client else '?'}", 10)
+    limiter.check(f"sum:{client_ip(request)}", 10)
     m = _get(db, mid)
     if not m.transcript:
         raise HTTPException(409, "Transcribe the recording first.")
@@ -346,7 +351,7 @@ def email_defaults(mid: str, db: Session = Depends(get_db)):
 
 @router.post("/meetings/{mid}/email")
 def send_email(mid: str, body: schemas.EmailIn, request: Request, db: Session = Depends(get_db)):
-    limiter.check(f"mail:{request.client.host if request.client else '?'}", 10)
+    limiter.check(f"mail:{client_ip(request)}", 10)
     m = _get(db, mid)
     if not (body.attach_transcript or body.attach_notes):
         raise HTTPException(422, "Select at least one attachment.")

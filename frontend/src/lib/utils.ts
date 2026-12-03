@@ -17,9 +17,17 @@ export function fmtDuration(sec: number | null | undefined): string {
   return `${Math.max(1, Math.round(sec))} s`;
 }
 
+const DATE_FMT: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
+
+/** Calendar date the user picked (stored as noon UTC) – formatted in UTC so it never shifts a day. */
 export function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "Not set";
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return new Date(iso).toLocaleDateString("en-GB", { ...DATE_FMT, timeZone: "UTC" });
+}
+
+/** Meeting date if set, else the upload instant in the viewer's local time. */
+export function fmtMeetingDate(m: { meeting_date: string | null; created_at: string }): string {
+  return m.meeting_date ? fmtDate(m.meeting_date) : new Date(m.created_at).toLocaleDateString("en-GB", DATE_FMT);
 }
 
 export const EMAIL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;

@@ -11,7 +11,7 @@ const env = {
   STORAGE_DIR: store, DATABASE_URL: `sqlite:///${store.split(path.sep).join("/")}/e2e.db`,
   TRANSCRIPTION_ENGINE: "fake", FAKE_ENGINE_DELAY: "0.8", SUMMARY_PROVIDER: "fake",
   EMAIL_BACKEND: "smtp", SMTP_HOST: "127.0.0.1", SMTP_PORT: "8125", SMTP_STARTTLS: "false", SENDER_EMAIL: "scribe@example.test",
-  ADMIN_PASSWORD: "", RATE_LIMIT_PER_MINUTE: "1000",
+  ADMIN_PASSWORD: "", CORS_ORIGINS: "http://127.0.0.1:3100", RATE_LIMIT_PER_MINUTE: "1000",
 };
 
 export default defineConfig({
@@ -29,6 +29,6 @@ export default defineConfig({
     { command: `"${PYTHON}" tests/mock_smtp.py 8125 8126`, cwd: backend, port: 8126, reuseExistingServer: false, env },
     { command: `"${PYTHON}" -m uvicorn app.main:app --port 8100`, cwd: backend, url: "http://127.0.0.1:8100/api/health", reuseExistingServer: false, env },
     { command: `"${PYTHON}" -m app.worker`, cwd: backend, wait: { stdout: /worker started/ }, reuseExistingServer: false, env: { ...env, PYTHONUNBUFFERED: "1" } },
-    { command: "npm run build && npx next start -p 3100", url: "http://127.0.0.1:3100/login", timeout: 240_000, reuseExistingServer: false, env: { BACKEND_URL: "http://127.0.0.1:8100" } },
+    { command: "npm run build && npx next start -p 3100", url: "http://127.0.0.1:3100/login", timeout: 240_000, reuseExistingServer: false, env: { BACKEND_URL: "http://127.0.0.1:8100", NEXT_PUBLIC_API_ORIGIN: "http://127.0.0.1:8100" } },
   ],
 });

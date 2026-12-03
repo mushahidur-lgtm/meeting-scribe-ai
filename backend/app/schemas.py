@@ -1,7 +1,7 @@
 import re
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
 
@@ -106,11 +106,17 @@ class EmailIn(BaseModel):
     @field_validator("to", "cc")
     @classmethod
     def _valid(cls, v: list[str]) -> list[str]:
-        out = [a.strip() for a in v if a.strip()]
+        out = list(dict.fromkeys(a.strip() for a in v if a.strip()))
         bad = [a for a in out if not EMAIL_RE.match(a) or "\n" in a or "\r" in a]
         if bad:
             raise ValueError(f"Invalid email address: {bad[0]}")
         return out
+
+    @model_validator(mode="after")
+    def _need_recipient(self) -> "EmailIn":
+        if not self.to:
+            raise ValueError("Enter at least one recipient.")
+        return self
 
     @field_validator("subject")
     @classmethod
