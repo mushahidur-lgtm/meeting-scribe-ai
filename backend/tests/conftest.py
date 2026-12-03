@@ -53,8 +53,7 @@ def wav(tmp_path) -> Path:
 
 @pytest.fixture
 def uploaded(client, wav):
-    r = client.post("/api/meetings/upload", data={"title": "Weekly Sync"},
-                    files={"file": ("meeting.wav", wav.read_bytes(), "audio/wav")})
+    r = client.post("/api/meetings/upload", data={"title": "Weekly Sync"}, files={"file": ("meeting.wav", wav.read_bytes(), "audio/wav")})
     assert r.status_code == 201, r.text
     return r.json()
 

@@ -44,8 +44,7 @@ def test_size_limit_enforced_while_streaming(client, wav, monkeypatch):
 
 
 def test_path_traversal_filename_is_sanitised(client, wav):
-    r = client.post("/api/meetings/upload", data={"title": "x"},
-                    files={"file": ("../../etc/passwd.wav", wav.read_bytes())})
+    r = client.post("/api/meetings/upload", data={"title": "x"}, files={"file": ("../../etc/passwd.wav", wav.read_bytes())})
     assert r.status_code == 201
     assert "/" not in r.json()["original_filename"] and ".." not in r.json()["original_filename"]
     from app.config import get_settings

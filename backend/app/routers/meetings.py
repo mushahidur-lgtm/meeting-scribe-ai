@@ -14,7 +14,8 @@ from ..config import get_settings
 from ..db import get_db
 from ..models import EmailLog, Meeting, MeetingSummary
 from ..security import limiter, require_auth
-from ..services import docx_export, emailer, jobs, media, prefs as prefs_svc
+from ..services import docx_export, emailer, jobs, media
+from ..services import prefs as prefs_svc
 from ..services.summarize import SummarizationError, summarize
 
 log = logging.getLogger("meetingscribe.api")
@@ -92,9 +93,16 @@ async def upload(
         shutil.move(str(tmp), str(s.storage_dir / rel))
     finally:
         tmp.unlink(missing_ok=True)
-    m = Meeting(id=mid, title=title.strip(), original_filename=original, recording_path=rel.as_posix(),
-                recording_duration=duration, meeting_date=meeting_date, description=description,
-                language=(language if language and language != "auto" else (pf.language if pf.language != "auto" else None)))
+    m = Meeting(
+        id=mid,
+        title=title.strip(),
+        original_filename=original,
+        recording_path=rel.as_posix(),
+        recording_duration=duration,
+        meeting_date=meeting_date,
+        description=description,
+        language=(language if language and language != "auto" else (pf.language if pf.language != "auto" else None)),
+    )
     db.add(m)
     db.commit()
     if auto_transcribe:
@@ -104,9 +112,12 @@ async def upload(
 
 @router.get("/meetings")
 def list_meetings(
-    q: str | None = None, status: str | None = None,
-    date_from: datetime | None = None, date_to: datetime | None = None,
-    limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+    q: str | None = None,
+    status: str | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
     stmt = select(Meeting)
@@ -168,8 +179,16 @@ def _tr_out(m: Meeting) -> schemas.TranscriptOut:
     t = m.transcript
     if not t:
         raise HTTPException(404, "No transcript yet")
-    return schemas.TranscriptOut(meeting_id=m.id, full_text=t.full_text, segments=t.segments, speakers=t.speakers,
-                                 language=t.language, diarization=t.diarization, model_name=t.model_name, edited=bool(t.edited))
+    return schemas.TranscriptOut(
+        meeting_id=m.id,
+        full_text=t.full_text,
+        segments=t.segments,
+        speakers=t.speakers,
+        language=t.language,
+        diarization=t.diarization,
+        model_name=t.model_name,
+        edited=bool(t.edited),
+    )
 
 
 @router.get("/meetings/{mid}/transcript")
@@ -231,8 +250,16 @@ def make_summary(mid: str, body: schemas.SummarizeIn, request: Request, db: Sess
         raise HTTPException(502, str(exc)) from exc
     s = m.summary or MeetingSummary(meeting_id=m.id)
     s.format, s.provider = body.format, provider
-    for f in ("overview", "executive_summary", "detailed_summary", "discussion_points", "decisions",
-              "open_questions", "risks", "next_steps"):
+    for f in (
+        "overview",
+        "executive_summary",
+        "detailed_summary",
+        "discussion_points",
+        "decisions",
+        "open_questions",
+        "risks",
+        "next_steps",
+    ):
         setattr(s, f, getattr(data, f))
     s.action_items = [a.model_dump() for a in data.action_items]
     db.add(s)
@@ -263,9 +290,15 @@ def put_summary(mid: str, body: schemas.SummaryIO, db: Session = Depends(get_db)
 
 
 def _docx_response(data: bytes, filename: str) -> Response:
-    return Response(data, media_type=DOCX_MIME, headers={
-        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}",
-        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+    return Response(
+        data,
+        media_type=DOCX_MIME,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/meetings/{mid}/export/transcript")
@@ -297,12 +330,18 @@ def email_defaults(mid: str, db: Session = Depends(get_db)):
     m = _get(db, mid)
     d = (m.meeting_date or m.created_at).strftime("%d %B %Y")
     sig = prefs_svc.load(db).email_signature
-    body = ("Hello,\n\nPlease find attached the transcript and meeting notes from our meeting.\n\n"
-            "The documents include:\n- Meeting summary\n- Key discussion points\n- Decisions made\n"
-            "- Action items and next steps\n- Full meeting transcript\n\nRegards" + (f"\n{sig}" if sig else ""))
-    return {"subject": f"Meeting Minutes — {m.title} — {d}", "body": body,
-            "delivery_configured": get_settings().smtp_configured or get_settings().email_backend == "console",
-            "has_transcript": m.transcript is not None, "has_notes": m.summary is not None}
+    body = (
+        "Hello,\n\nPlease find attached the transcript and meeting notes from our meeting.\n\n"
+        "The documents include:\n- Meeting summary\n- Key discussion points\n- Decisions made\n"
+        "- Action items and next steps\n- Full meeting transcript\n\nRegards" + (f"\n{sig}" if sig else "")
+    )
+    return {
+        "subject": f"Meeting Minutes — {m.title} — {d}",
+        "body": body,
+        "delivery_configured": get_settings().smtp_configured or get_settings().email_backend == "console",
+        "has_transcript": m.transcript is not None,
+        "has_notes": m.summary is not None,
+    }
 
 
 @router.post("/meetings/{mid}/email")
@@ -326,8 +365,9 @@ def send_email(mid: str, body: schemas.EmailIn, request: Request, db: Session = 
     except emailer.EmailError as exc:
         error = str(exc)
     for r in body.to + body.cc:  # log metadata only: no body, no attachments
-        db.add(EmailLog(meeting_id=m.id, recipient=r, subject=body.subject[:300],
-                        delivery_status="failed" if error else "sent", error=error))
+        db.add(
+            EmailLog(meeting_id=m.id, recipient=r, subject=body.subject[:300], delivery_status="failed" if error else "sent", error=error)
+        )
     db.commit()
     if error:
         raise HTTPException(502, error)
@@ -338,5 +378,3 @@ def send_email(mid: str, body: schemas.EmailIn, request: Request, db: Session = 
 def email_logs(mid: str, db: Session = Depends(get_db)):
     m = _get(db, mid)
     return [schemas.EmailLogOut.model_validate(x) for x in sorted(m.email_logs, key=lambda e: e.sent_at, reverse=True)]
-
-

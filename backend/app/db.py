@@ -22,6 +22,7 @@ def get_engine():
         args = {"check_same_thread": False} if s.database_url.startswith("sqlite") else {}
         _engine = create_engine(s.database_url, connect_args=args)
         if s.database_url.startswith("sqlite"):
+
             @event.listens_for(_engine, "connect")
             def _pragmas(conn, _):  # noqa: ANN001
                 cur = conn.cursor()
@@ -29,6 +30,7 @@ def get_engine():
                 cur.execute("PRAGMA journal_mode=WAL")
                 cur.execute("PRAGMA busy_timeout=5000")
                 cur.close()
+
         _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
     return _engine
 

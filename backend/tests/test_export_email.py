@@ -47,7 +47,19 @@ def test_email_validation(client, ready):
     assert client.post(f"/api/meetings/{ready}/email", json={**base, "to": ["nope"]}).status_code == 422
     assert client.post(f"/api/meetings/{ready}/email", json={**base, "to": []}).status_code == 422
     assert client.post(f"/api/meetings/{ready}/email", json={**base, "to": ["a@b.co"], "subject": "x\nBcc: e@e.co"}).status_code == 422
-    assert client.post(f"/api/meetings/{ready}/email", json={**base, "to": ["a@b.co"], "attach_notes": False, "attach_transcript": False}).status_code == 422
+    assert (
+        client.post(
+            f"/api/meetings/{ready}/email", json={**base, "to": ["a@b.co"], "attach_notes": False, "attach_transcript": False}
+        ).status_code
+        == 422
+    )
+
+
+def test_email_regex_needs_literal_dot():
+    from app.schemas import EMAIL_RE
+
+    assert not EMAIL_RE.match("a@bXcc") and not EMAIL_RE.match("Bcc:x@y.zz")
+    assert EMAIL_RE.match("a.b+c@mail.example.co.uk")
 
 
 def test_email_console_backend_logs_without_body(client, ready):

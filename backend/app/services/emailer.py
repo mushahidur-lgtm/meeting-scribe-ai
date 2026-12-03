@@ -1,4 +1,5 @@
 """Email service abstraction. SMTP now; a Gmail OAuth backend can implement the same interface later."""
+
 import smtplib
 from dataclasses import dataclass
 from email.message import EmailMessage

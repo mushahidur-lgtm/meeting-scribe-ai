@@ -1,4 +1,5 @@
 """LLM providers. Kept separate from transcription; selected by SUMMARY_PROVIDER."""
+
 import re
 
 import httpx
@@ -38,8 +39,11 @@ class FakeProvider:
             "executive_summary": " ".join(lines[:3]),
             "detailed_summary": " ".join(lines),
             "discussion_points": lines[:6],
-            "decisions": decisions, "action_items": actions, "open_questions": questions,
-            "risks": risks, "next_steps": nxt,
+            "decisions": decisions,
+            "action_items": actions,
+            "open_questions": questions,
+            "risks": risks,
+            "next_steps": nxt,
         }
 
 
@@ -86,7 +90,9 @@ class OpenAICompatibleProvider:
             headers["authorization"] = f"Bearer {s.ai_api_key}"
         try:
             r = httpx.post(
-                s.ai_base_url.rstrip("/") + "/chat/completions", headers=headers, timeout=300,
+                s.ai_base_url.rstrip("/") + "/chat/completions",
+                headers=headers,
+                timeout=300,
                 json={"model": s.ai_model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
             )
             r.raise_for_status()

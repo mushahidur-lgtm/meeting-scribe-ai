@@ -7,7 +7,8 @@ from .. import security
 from ..config import get_settings
 from ..db import get_db
 from ..models import Meeting
-from ..services import jobs, prefs as prefs_svc
+from ..services import jobs
+from ..services import prefs as prefs_svc
 
 router = APIRouter(prefix="/api")
 
@@ -41,8 +42,9 @@ def login(body: LoginIn, request: Request, response: Response):
     s = get_settings()
     if not s.admin_password or not security.check_password(body.password):
         raise HTTPException(401, "Incorrect password")
-    response.set_cookie(security.COOKIE, security.make_token(), max_age=security.MAX_AGE, httponly=True,
-                        samesite="lax", secure=s.cookie_secure, path="/")
+    response.set_cookie(
+        security.COOKIE, security.make_token(), max_age=security.MAX_AGE, httponly=True, samesite="lax", secure=s.cookie_secure, path="/"
+    )
     return {"ok": True}
 
 
@@ -62,11 +64,17 @@ def get_settings_view(db: Session = Depends(get_db)):
         "prefs": prefs_svc.load(db),
         "whisper_models": prefs_svc.WHISPER_MODELS,
         "server": {  # read-only, never includes secrets
-            "environment": s.app_env, "transcription_engine": s.transcription_engine,
-            "whisper_device": s.whisper_device, "summary_provider": s.summary_provider, "ai_model": s.ai_model,
-            "ai_configured": s.ai_configured, "email_configured": s.smtp_configured or s.email_backend == "console",
-            "sender_email": s.sender_email, "max_upload_mb_cap": s.max_upload_mb,
-            "external_ai": s.summary_provider in ("anthropic",) or (s.summary_provider == "openai_compatible" and "localhost" not in s.ai_base_url and "127.0.0.1" not in s.ai_base_url),
+            "environment": s.app_env,
+            "transcription_engine": s.transcription_engine,
+            "whisper_device": s.whisper_device,
+            "summary_provider": s.summary_provider,
+            "ai_model": s.ai_model,
+            "ai_configured": s.ai_configured,
+            "email_configured": s.smtp_configured or s.email_backend == "console",
+            "sender_email": s.sender_email,
+            "max_upload_mb_cap": s.max_upload_mb,
+            "external_ai": s.summary_provider in ("anthropic",)
+            or (s.summary_provider == "openai_compatible" and "localhost" not in s.ai_base_url and "127.0.0.1" not in s.ai_base_url),
         },
     }
 

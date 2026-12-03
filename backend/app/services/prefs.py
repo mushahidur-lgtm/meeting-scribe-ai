@@ -1,4 +1,5 @@
 """User-editable, non-secret preferences stored in the DB; env provides defaults and hard caps."""
+
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 

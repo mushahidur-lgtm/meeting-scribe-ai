@@ -27,11 +27,13 @@ async def lifespan(_: FastAPI):
 
 def create_app() -> FastAPI:
     s = get_settings()
-    app = FastAPI(title="MeetingScribe AI", version="1.0.0", lifespan=lifespan,
-                  docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
+    app = FastAPI(
+        title="MeetingScribe AI", version="1.0.0", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None
+    )
     if s.cors_origins:
-        app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins.split(","), allow_credentials=True,
-                           allow_methods=["*"], allow_headers=["*"])
+        app.add_middleware(
+            CORSMiddleware, allow_origins=s.cors_origins.split(","), allow_credentials=True, allow_methods=["*"], allow_headers=["*"]
+        )
 
     @app.middleware("http")
     async def headers(request: Request, call_next):

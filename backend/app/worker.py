@@ -1,4 +1,5 @@
 """Transcription worker: `python -m app.worker`. Scale horizontally; GPU hosts set WHISPER_DEVICE=cuda."""
+
 import logging
 import time
 
@@ -21,6 +22,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     init_db()
     log.info("worker started")
+    print("worker started", flush=True)
     last_purge = 0.0
     while True:
         if not run_once():

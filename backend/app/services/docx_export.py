@@ -1,4 +1,5 @@
 """Editable DOCX generation with python-docx."""
+
 import io
 from datetime import datetime
 
@@ -59,9 +60,12 @@ def _base(meeting: Meeting, kind: str) -> Document:
     date = meeting.meeting_date or meeting.created_at
     meta = doc.add_table(rows=0, cols=2)
     meta.style = "Light Grid Accent 1"
-    rows = [("Meeting", meeting.title), ("Date", date.strftime("%d %B %Y") if date else "Not specified"),
-            ("Attendees", ", ".join(meeting.attendees or []) or "Not specified"),
-            ("Recording", meeting.original_filename)]
+    rows = [
+        ("Meeting", meeting.title),
+        ("Date", date.strftime("%d %B %Y") if date else "Not specified"),
+        ("Attendees", ", ".join(meeting.attendees or []) or "Not specified"),
+        ("Recording", meeting.original_filename),
+    ]
     for k, v in rows:
         c = meta.add_row().cells
         c[0].text, c[1].text = k, v

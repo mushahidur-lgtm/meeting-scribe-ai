@@ -1,4 +1,5 @@
 """Faster-Whisper engine (self-hosted, CPU int8 baseline, GPU optional via env)."""
+
 import math
 from pathlib import Path
 
@@ -28,7 +29,9 @@ class WhisperEngine:
 
     def transcribe(self, audio: Path, language: str | None, progress: ProgressFn) -> TranscriptionResult:
         model = _load(
-            self.model_name, self.s.whisper_device, self.s.whisper_compute_type,
+            self.model_name,
+            self.s.whisper_device,
+            self.s.whisper_compute_type,
             str(self.s.whisper_model_dir) if self.s.whisper_model_dir else None,
         )
         lang = None if not language or language == "auto" else language

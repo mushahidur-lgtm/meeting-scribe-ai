@@ -1,4 +1,5 @@
 """Post-hoc grounding check: assignees/deadlines the model produced must appear in the transcript."""
+
 import re
 
 from .schema import NOT_SPECIFIED, SummaryData

@@ -1,6 +1,9 @@
 """Deterministic engine used by tests, CI and demos. Never contacts a model."""
+
+import time
 from pathlib import Path
 
+from ...config import get_settings
 from .base import ProgressFn, Segment, TranscriptionResult
 
 SCRIPT = [
@@ -19,5 +22,6 @@ class FakeEngine:
         for i, (spk, text) in enumerate(SCRIPT):
             segs.append(Segment(start=t, end=t + 6.0, text=text, speaker=spk, uncertain=(i == 3), confidence=0.55 if i == 3 else 0.93))
             t += 7.0
+            time.sleep(get_settings().fake_engine_delay)
             progress((i + 1) / len(SCRIPT))
         return TranscriptionResult(segs, language or "en", t, "fake", diarization="applied")

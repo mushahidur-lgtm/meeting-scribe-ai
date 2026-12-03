@@ -39,3 +39,5 @@ e2e/.artifacts/
 Thumbs.db
 *.log
 graphify-out/
+storage-e2e/
+e2e/.fixtures/

@@ -1,4 +1,5 @@
 """Upload validation (magic bytes), probing and audio extraction."""
+
 import re
 import shutil
 import subprocess
@@ -38,8 +39,14 @@ def sniff_kind(header: bytes) -> str | None:
 
 
 _EXT_KIND = {
-    ".mp4": "mp4", ".mov": "mp4", ".m4a": "mp4", ".avi": "avi", ".wav": "wav",
-    ".mkv": "matroska", ".webm": "matroska", ".mp3": "mp3",
+    ".mp4": "mp4",
+    ".mov": "mp4",
+    ".m4a": "mp4",
+    ".avi": "avi",
+    ".wav": "wav",
+    ".mkv": "matroska",
+    ".webm": "matroska",
+    ".mp3": "mp3",
 }
 
 

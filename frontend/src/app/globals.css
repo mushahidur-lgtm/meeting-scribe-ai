@@ -1,0 +1,69 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/source-serif-4";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --paper: #f4f6f5;
+  --surface: #ffffff;
+  --ink: #14232b;
+  --ink-soft: #4a5b63;
+  --rule: #d9e0de;
+  --signal: #0e7c6b;
+  --signal-ink: #ffffff;
+  --signal-wash: #e3f2ef;
+  --marker: #f3cf4a;
+  --marker-wash: #fcf3cf;
+  --danger: #b3261e;
+  --danger-wash: #fbe9e7;
+  --rail: #14232b;
+  --rail-ink: #dfe9e6;
+}
+.dark {
+  --paper: #0f181d;
+  --surface: #17242b;
+  --ink: #e8eeec;
+  --ink-soft: #9fb0b6;
+  --rule: #2a3b43;
+  --signal: #3bb9a3;
+  --signal-ink: #06231e;
+  --signal-wash: #14332e;
+  --marker: #e0b92f;
+  --marker-wash: #3a3214;
+  --danger: #f2877f;
+  --danger-wash: #3a1d1a;
+  --rail: #0a1115;
+  --rail-ink: #c9d6d3;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-soft: var(--ink-soft);
+  --color-rule: var(--rule);
+  --color-signal: var(--signal);
+  --color-signal-ink: var(--signal-ink);
+  --color-signal-wash: var(--signal-wash);
+  --color-marker: var(--marker);
+  --color-marker-wash: var(--marker-wash);
+  --color-danger: var(--danger);
+  --color-danger-wash: var(--danger-wash);
+  --color-rail: var(--rail);
+  --color-rail-ink: var(--rail-ink);
+  --font-sans: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Source Serif 4 Variable", Georgia, serif;
+}
+
+html { background: var(--paper); color: var(--ink); font-family: var(--font-sans); }
+body { min-height: 100dvh; font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; border-radius: 4px; }
+::selection { background: var(--marker); color: #14232b; }
+
+.prose-minutes { font-family: var(--font-serif); font-size: 1.0625rem; line-height: 1.7; max-width: 68ch; }
+
+@keyframes wave { 0%,100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}

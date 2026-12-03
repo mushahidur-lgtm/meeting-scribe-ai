@@ -1,8 +1,8 @@
 """DB-backed job queue. The API enqueues; app.worker (separate process) executes."""
+
 import logging
 import shutil
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -35,8 +35,11 @@ def claim_next(db: Session) -> Job | None:
     db.execute(update(Job).where(Job.status == "running", Job.heartbeat_at < cutoff).values(status="queued"))
     db.commit()
     for job in db.scalars(select(Job).where(Job.status == "queued").order_by(Job.created_at).limit(5)):
-        res = db.execute(update(Job).where(Job.id == job.id, Job.status == "queued").values(
-            status="running", started_at=_now(), heartbeat_at=_now(), attempts=Job.attempts + 1))
+        res = db.execute(
+            update(Job)
+            .where(Job.id == job.id, Job.status == "queued")
+            .values(status="running", started_at=_now(), heartbeat_at=_now(), attempts=Job.attempts + 1)
+        )
         db.commit()
         if res.rowcount == 1:
             db.refresh(job)
@@ -81,24 +84,39 @@ def run_job(db: Session, job: Job) -> None:
 
         result = get_engine(prefs_svc.load(db).whisper_model).transcribe(wav, meeting.language, progress)
         segs = [
-            {"id": i, "start": round(x.start, 2), "end": round(x.end, 2), "text": x.text, "speaker": x.speaker,
-             "uncertain": x.uncertain, "confidence": None if x.confidence is None else round(x.confidence, 3)}
+            {
+                "id": i,
+                "start": round(x.start, 2),
+                "end": round(x.end, 2),
+                "text": x.text,
+                "speaker": x.speaker,
+                "uncertain": x.uncertain,
+                "confidence": None if x.confidence is None else round(x.confidence, 3),
+            }
             for i, x in enumerate(result.segments)
         ]
         speakers = {sp: _speaker_label(sp, i) for i, sp in enumerate(sorted({x["speaker"] for x in segs if x["speaker"]}))}
         if meeting.transcript:
             db.delete(meeting.transcript)
             db.flush()
-        db.add(Transcript(
-            meeting_id=meeting.id, full_text="\n".join(x["text"] for x in segs), segments=segs,
-            original_segments=[dict(x) for x in segs], speakers=speakers, language=result.language,
-            diarization=result.diarization, model_name=result.model))
+        db.add(
+            Transcript(
+                meeting_id=meeting.id,
+                full_text="\n".join(x["text"] for x in segs),
+                segments=segs,
+                original_segments=[dict(x) for x in segs],
+                speakers=speakers,
+                language=result.language,
+                diarization=result.diarization,
+                model_name=result.model,
+            )
+        )
         meeting.language = result.language
         meeting.recording_duration = meeting.recording_duration or result.duration
         job.status = "done"
         _set(db, meeting, "transcribed", 1.0, None)
     except Exception as exc:  # noqa: BLE001 - job boundary: record safe message, log type only
-        log.error("job %s failed: %s", job.id, type(exc).__name__)
+        log.error("job %s failed: %s", job.id, type(exc).__name__, exc_info=True)  # traceback only; never transcript text
         msg = str(exc) if isinstance(exc, media.MediaError) else f"Transcription failed ({type(exc).__name__})."
         db.rollback()
         job = db.get(Job, job.id)  # type: ignore[assignment]
@@ -113,7 +131,6 @@ def run_job(db: Session, job: Job) -> None:
 
 def purge_expired(db: Session) -> int:
     """Retention: delete recordings (and meetings) older than RETENTION_DAYS."""
-    s = get_settings()
     days = prefs_svc.load(db).retention_days
     if days <= 0:
         return 0

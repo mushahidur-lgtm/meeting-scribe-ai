@@ -1,4 +1,5 @@
 """Environment-driven configuration. Secrets live only in env, never in the DB or API responses."""
+
 from functools import lru_cache
 from pathlib import Path
 
@@ -27,6 +28,7 @@ class Settings(BaseSettings):
     whisper_compute_type: str = "int8"
     whisper_model_dir: Path | None = None
     ffmpeg_binary: str = ""
+    fake_engine_delay: float = 0.0  # seconds per segment; lets tests observe in-flight progress
 
     # summarisation
     summary_provider: str = "fake"  # fake | anthropic | openai_compatible

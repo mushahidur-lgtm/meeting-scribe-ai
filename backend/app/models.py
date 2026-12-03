@@ -34,15 +34,9 @@ class Meeting(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
-    transcript: Mapped["Transcript | None"] = relationship(
-        back_populates="meeting", cascade="all, delete-orphan", uselist=False
-    )
-    summary: Mapped["MeetingSummary | None"] = relationship(
-        back_populates="meeting", cascade="all, delete-orphan", uselist=False
-    )
-    email_logs: Mapped[list["EmailLog"]] = relationship(
-        back_populates="meeting", cascade="all, delete-orphan"
-    )
+    transcript: Mapped["Transcript | None"] = relationship(back_populates="meeting", cascade="all, delete-orphan", uselist=False)
+    summary: Mapped["MeetingSummary | None"] = relationship(back_populates="meeting", cascade="all, delete-orphan", uselist=False)
+    email_logs: Mapped[list["EmailLog"]] = relationship(back_populates="meeting", cascade="all, delete-orphan")
     jobs: Mapped[list["Job"]] = relationship(back_populates="meeting", cascade="all, delete-orphan")
 
 
