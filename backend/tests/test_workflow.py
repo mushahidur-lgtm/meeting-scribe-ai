@@ -145,3 +145,21 @@ def test_migrations_create_all_tables(env):
     init_db()
     names = set(inspect(get_engine()).get_table_names())
     assert {"meetings", "transcripts", "meeting_summaries", "email_logs", "jobs", "app_settings", "alembic_version"} <= names
+
+
+def test_models_match_migrations(env):
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+
+    from app.db import Base, get_engine, init_db
+
+    init_db()
+    with get_engine().connect() as conn:
+        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+    assert diff == [], f"models changed without a migration: {diff}"
+
+
+def test_delete_allowed_while_queued(client, uploaded):
+    assert client.delete(f"/api/meetings/{uploaded['id']}").status_code == 204
+    run_worker_noop = __import__("app.worker", fromlist=["run_once"]).run_once()
+    assert run_worker_noop is False  # job vanished with the meeting

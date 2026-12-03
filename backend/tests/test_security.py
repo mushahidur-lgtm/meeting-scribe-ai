@@ -112,3 +112,26 @@ def test_blank_recipients_and_title_rejected(client, wav, uploaded):
     assert r.status_code == 422
     r = client.post("/api/meetings/upload", data={"title": "   "}, files={"file": ("a.wav", wav.read_bytes())})
     assert r.status_code == 422
+
+
+def test_unauthenticated_upload_rejected_before_body_is_read(client, wav, monkeypatch):
+    monkeypatch.setenv("ADMIN_PASSWORD", "pw12345")
+    get_settings.cache_clear()
+    r = client.post("/api/meetings/upload", data={"title": "x"}, files={"file": ("a.wav", wav.read_bytes())})
+    assert r.status_code == 401
+    assert not list(get_settings().tmp_dir.glob("up-*"))
+
+
+def test_guard_rejections_carry_cors_headers(client, wav, monkeypatch):
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:3000")
+    monkeypatch.setenv("MAX_UPLOAD_MB", "1")
+    get_settings.cache_clear()
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    big = wav.read_bytes() + b"\0" * (3 * 1024 * 1024)
+    with TestClient(create_app()) as c:
+        r = c.post("/api/meetings/upload", data={"title": "x"}, files={"file": ("a.wav", big)}, headers={"origin": "http://localhost:3000"})
+    assert r.status_code == 413
+    assert r.headers.get("access-control-allow-origin") == "http://localhost:3000"

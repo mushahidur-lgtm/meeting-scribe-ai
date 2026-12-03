@@ -56,6 +56,9 @@ class RateLimiter:
         q = self.hits[key]
         while q and now - q[0] > window:
             q.popleft()
+        if not q:
+            self.hits.pop(key, None)  # do not keep idle clients forever
+            return False
         return len(q) >= limit
 
     def record(self, key: str) -> None:

@@ -9,7 +9,7 @@ import { isActive, StatusBadge, WaveRibbon } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { ErrorState, Skeleton } from "@/components/ui/feedback";
-import { api, downloadFile } from "@/lib/api";
+import { api, ApiError, downloadFile } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import type { Meeting } from "@/lib/types";
 import { fmtDuration, fmtMeetingDate } from "@/lib/utils";
@@ -22,6 +22,7 @@ export default function MeetingPage() {
   });
   const [confirm, setConfirm] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
+  const [forceRetry, setForceRetry] = React.useState(false);
 
   if (error) return <ErrorState message={error} onRetry={() => reload()} />;
   if (loading || !m) return <div className="space-y-4"><Skeleton className="h-10 w-1/2" /><Skeleton className="h-24" /><Skeleton className="h-40" /></div>;
@@ -48,7 +49,11 @@ export default function MeetingPage() {
       {m.processing_status === "failed" && (
         <section role="alert" className="mb-8 flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger-wash p-4" data-testid="failure-panel">
           <p className="flex-1 text-sm"><strong>Processing failed.</strong> {m.status_detail}</p>
-          <Button loading={busy === "retry"} onClick={() => run("retry", async () => { await api(`/meetings/${id}/transcribe`, { method: "POST" }); await reload(true); }, "Retrying transcription")}><RefreshCw className="size-4" aria-hidden />Retry</Button>
+          <Button loading={busy === "retry"} onClick={() => run("retry", async () => {
+            try { await api(`/meetings/${id}/transcribe`, { method: "POST" }); }
+            catch (e) { if ((e as ApiError).status === 409 && /edits/.test((e as Error).message)) { setForceRetry(true); return; } throw e; }
+            await reload(true);
+          }, "Retrying transcription")}><RefreshCw className="size-4" aria-hidden />Retry</Button>
         </section>
       )}
 
@@ -79,6 +84,9 @@ export default function MeetingPage() {
       </div>
       {m.description && <p className="mt-8 max-w-prose text-soft">{m.description}</p>}
 
+      <ConfirmDialog open={forceRetry} onOpenChange={setForceRetry} danger title="Replace your edited transcript?" confirmLabel="Re-transcribe"
+        description="This recording has a transcript you edited. Re-transcribing replaces it with a fresh machine transcript. Your notes are kept."
+        onConfirm={() => { setForceRetry(false); void run("retry", async () => { await api(`/meetings/${id}/transcribe?force=true`, { method: "POST" }); await reload(true); }, "Retrying transcription"); }} />
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} danger title="Delete this meeting?" confirmLabel="Delete meeting"
         description="The recording, transcript, notes and email history will be permanently removed. This cannot be undone." loading={busy === "delete"}
         onConfirm={() => run("delete", async () => { await api(`/meetings/${id}`, { method: "DELETE" }); router.push("/meetings"); }, "Meeting deleted")} />

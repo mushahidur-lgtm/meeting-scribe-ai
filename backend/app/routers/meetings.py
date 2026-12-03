@@ -157,8 +157,7 @@ def patch_meeting(mid: str, body: schemas.MeetingPatch, db: Session = Depends(ge
 @router.delete("/meetings/{mid}", status_code=204)
 def delete_meeting(mid: str, db: Session = Depends(get_db)):
     m = _get(db, mid)
-    if m.processing_status in ("queued", "extracting", "transcribing"):
-        raise HTTPException(409, "Cannot delete while the recording is being processed.")
+    # Always allowed: the worker tolerates a meeting vanishing mid-job (see jobs.run_job), and a stuck job must be removable.
     jobs.delete_meeting(db, m)
     return Response(status_code=204)
 
