@@ -1,0 +1,55 @@
+import hmac
+import time
+from collections import defaultdict, deque
+
+from fastapi import HTTPException, Request
+from itsdangerous import BadSignature, URLSafeTimedSerializer
+
+from .config import get_settings
+
+COOKIE = "ms_session"
+MAX_AGE = 60 * 60 * 12
+
+
+def _ser() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(get_settings().session_secret, salt="session")
+
+
+def check_password(candidate: str) -> bool:
+    return hmac.compare_digest(candidate.encode(), get_settings().admin_password.encode())
+
+
+def make_token() -> str:
+    return _ser().dumps({"u": "admin"})
+
+
+def require_auth(request: Request) -> None:
+    s = get_settings()
+    if not s.admin_password:
+        return  # auth disabled (development only; refused in production at startup)
+    token = request.cookies.get(COOKIE)
+    try:
+        if not token:
+            raise BadSignature("missing")
+        _ser().loads(token, max_age=MAX_AGE)
+    except BadSignature:
+        raise HTTPException(status_code=401, detail="Authentication required") from None
+
+
+class RateLimiter:
+    """Simple in-memory sliding window per client IP (single-process; use a gateway/Redis when scaling)."""
+
+    def __init__(self) -> None:
+        self.hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def check(self, key: str, limit: int, window: float = 60.0) -> None:
+        now = time.monotonic()
+        q = self.hits[key]
+        while q and now - q[0] > window:
+            q.popleft()
+        if len(q) >= limit:
+            raise HTTPException(status_code=429, detail="Too many requests. Please slow down.")
+        q.append(now)
+
+
+limiter = RateLimiter()

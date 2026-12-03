@@ -1,0 +1,41 @@
+# env / secrets
+.env
+.env.*
+!.env.example
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+# node
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+# app data
+*.db
+*.sqlite
+*.sqlite3
+backend/storage/
+storage/
+uploads/
+tmp/
+# models
+models/
+*.bin
+*.pt
+.cache/
+# tests
+playwright-report/
+test-results/
+blob-report/
+e2e/.artifacts/
+# misc
+.DS_Store
+Thumbs.db
+*.log
+graphify-out/

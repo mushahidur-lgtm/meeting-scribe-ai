@@ -1,0 +1,134 @@
+"""DB-backed job queue. The API enqueues; app.worker (separate process) executes."""
+import logging
+import shutil
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..models import Job, Meeting, Transcript
+from . import media
+from . import prefs as prefs_svc
+from .transcription import get_engine
+
+log = logging.getLogger("meetingscribe.jobs")
+STALE_AFTER = timedelta(minutes=10)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def enqueue(db: Session, meeting: Meeting) -> Job:
+    job = Job(meeting_id=meeting.id, kind="transcribe")
+    meeting.processing_status, meeting.progress, meeting.status_detail = "queued", 0.0, "Waiting for a worker"
+    db.add(job)
+    db.commit()
+    return job
+
+
+def claim_next(db: Session) -> Job | None:
+    """Atomically claim a queued job (and requeue jobs whose worker died)."""
+    cutoff = _now() - STALE_AFTER
+    db.execute(update(Job).where(Job.status == "running", Job.heartbeat_at < cutoff).values(status="queued"))
+    db.commit()
+    for job in db.scalars(select(Job).where(Job.status == "queued").order_by(Job.created_at).limit(5)):
+        res = db.execute(update(Job).where(Job.id == job.id, Job.status == "queued").values(
+            status="running", started_at=_now(), heartbeat_at=_now(), attempts=Job.attempts + 1))
+        db.commit()
+        if res.rowcount == 1:
+            db.refresh(job)
+            return job
+    return None
+
+
+def _speaker_label(raw: str, index: int) -> str:
+    tail = raw.rsplit("_", 1)[-1]
+    return f"Speaker {int(tail) + 1}" if tail.isdigit() else f"Speaker {index + 1}"
+
+
+def _set(db: Session, meeting: Meeting, status: str, progress: float, detail: str | None) -> None:
+    meeting.processing_status, meeting.progress, meeting.status_detail = status, progress, detail
+    db.commit()
+
+
+def run_job(db: Session, job: Job) -> None:
+    s = get_settings()
+    meeting = db.get(Meeting, job.meeting_id)
+    if meeting is None or not meeting.recording_path:
+        job.status, job.error = "failed", "Recording missing"
+        db.commit()
+        return
+    tmp = s.tmp_dir / job.id
+    try:
+        tmp.mkdir(parents=True, exist_ok=True)
+        src = s.storage_dir / meeting.recording_path
+        _set(db, meeting, "extracting", 0.05, "Extracting audio")
+        wav = tmp / "audio.wav"
+        media.extract_audio(src, wav)
+        _set(db, meeting, "transcribing", 0.1, "Transcribing")
+
+        last = [0.0]
+
+        def progress(frac: float) -> None:
+            if frac - last[0] >= 0.02 or frac >= 1:
+                last[0] = frac
+                meeting.progress = 0.1 + 0.85 * frac
+                job.heartbeat_at = _now()
+                db.commit()
+
+        result = get_engine(prefs_svc.load(db).whisper_model).transcribe(wav, meeting.language, progress)
+        segs = [
+            {"id": i, "start": round(x.start, 2), "end": round(x.end, 2), "text": x.text, "speaker": x.speaker,
+             "uncertain": x.uncertain, "confidence": None if x.confidence is None else round(x.confidence, 3)}
+            for i, x in enumerate(result.segments)
+        ]
+        speakers = {sp: _speaker_label(sp, i) for i, sp in enumerate(sorted({x["speaker"] for x in segs if x["speaker"]}))}
+        if meeting.transcript:
+            db.delete(meeting.transcript)
+            db.flush()
+        db.add(Transcript(
+            meeting_id=meeting.id, full_text="\n".join(x["text"] for x in segs), segments=segs,
+            original_segments=[dict(x) for x in segs], speakers=speakers, language=result.language,
+            diarization=result.diarization, model_name=result.model))
+        meeting.language = result.language
+        meeting.recording_duration = meeting.recording_duration or result.duration
+        job.status = "done"
+        _set(db, meeting, "transcribed", 1.0, None)
+    except Exception as exc:  # noqa: BLE001 - job boundary: record safe message, log type only
+        log.error("job %s failed: %s", job.id, type(exc).__name__)
+        msg = str(exc) if isinstance(exc, media.MediaError) else f"Transcription failed ({type(exc).__name__})."
+        db.rollback()
+        job = db.get(Job, job.id)  # type: ignore[assignment]
+        meeting = db.get(Meeting, job.meeting_id)  # type: ignore[union-attr]
+        job.status, job.error = "failed", msg[:500]  # type: ignore[union-attr]
+        if meeting:
+            meeting.processing_status, meeting.status_detail = "failed", msg[:500]
+        db.commit()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def purge_expired(db: Session) -> int:
+    """Retention: delete recordings (and meetings) older than RETENTION_DAYS."""
+    s = get_settings()
+    days = prefs_svc.load(db).retention_days
+    if days <= 0:
+        return 0
+    cutoff = _now() - timedelta(days=days)
+    old = list(db.scalars(select(Meeting).where(Meeting.created_at < cutoff)))
+    for m in old:
+        delete_meeting(db, m)
+    return len(old)
+
+
+def delete_meeting(db: Session, meeting: Meeting) -> None:
+    s = get_settings()
+    if meeting.recording_path:
+        p = (s.storage_dir / meeting.recording_path).resolve()
+        if s.storage_dir.resolve() in p.parents:
+            p.unlink(missing_ok=True)
+    db.delete(meeting)
+    db.commit()
