@@ -230,6 +230,7 @@ def restore_transcript(mid: str, db: Session = Depends(get_db)):
 
 def _transcript_for_llm(m: Meeting) -> tuple[str, list[str]]:
     t = m.transcript
+    assert t is not None  # callers check for a transcript first
     names = t.speakers or {}
     lines = []
     for s in t.segments:

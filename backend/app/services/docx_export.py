@@ -5,6 +5,7 @@ import re
 from datetime import datetime
 
 from docx import Document
+from docx.document import Document as DocumentT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -40,14 +41,15 @@ def _field(run, instr: str) -> None:
         run._r.append(el)
 
 
-def _base(meeting: Meeting, kind: str) -> Document:
+def _base(meeting: Meeting, kind: str) -> DocumentT:
     doc = Document()
     st = doc.styles["Normal"]
-    st.font.name = "Calibri"
-    st.font.size = Pt(11)
+    st.font.name = "Calibri"  # type: ignore[attr-defined]
+    st.font.size = Pt(11)  # type: ignore[attr-defined]
     for name in ("Heading 1", "Heading 2", "Title"):
-        doc.styles[name].font.color.rgb = ACCENT
-        doc.styles[name].font.name = "Calibri"
+        style = doc.styles[name]
+        style.font.color.rgb = ACCENT  # type: ignore[attr-defined]
+        style.font.name = "Calibri"  # type: ignore[attr-defined]
     sec = doc.sections[0]
     hp = sec.header.paragraphs[0]
     hp.text = clean(f"{meeting.title} — {kind}")
@@ -82,7 +84,7 @@ def _base(meeting: Meeting, kind: str) -> Document:
     return doc
 
 
-def _list_section(doc: Document, heading: str, items: list[str], numbered: bool = False) -> None:
+def _list_section(doc: DocumentT, heading: str, items: list[str], numbered: bool = False) -> None:
     doc.add_heading(heading, level=2)
     if not items:
         doc.add_paragraph("Not specified")
@@ -91,7 +93,7 @@ def _list_section(doc: Document, heading: str, items: list[str], numbered: bool 
         doc.add_paragraph(clean(it), style="List Number" if numbered else "List Bullet")
 
 
-def _add_transcript(doc: Document, meeting: Meeting) -> None:
+def _add_transcript(doc: DocumentT, meeting: Meeting) -> None:
     doc.add_heading("Transcript", level=1)
     t = meeting.transcript
     if not t or not t.segments:
@@ -113,7 +115,7 @@ def _add_transcript(doc: Document, meeting: Meeting) -> None:
             r.font.size = Pt(9)
 
 
-def _add_notes(doc: Document, meeting: Meeting) -> None:
+def _add_notes(doc: DocumentT, meeting: Meeting) -> None:
     s = meeting.summary
     doc.add_heading("Meeting Minutes", level=1)
     if not s:
@@ -147,7 +149,7 @@ def _add_notes(doc: Document, meeting: Meeting) -> None:
     _list_section(doc, "Next Steps", s.next_steps, numbered=True)
 
 
-def _to_bytes(doc: Document) -> bytes:
+def _to_bytes(doc: DocumentT) -> bytes:
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()

@@ -1,0 +1,12 @@
+# Testing
+
+| Suite | Command (from repo root) | Covers |
+|---|---|---|
+| Backend (pytest) | `cd backend; .\.venv\Scripts\python.exe -m pytest -q` | API, DB cascade deletion, upload validation (signatures, size, traversal), job queue, transcription workflow with the fake engine, summary grounding, DOCX content, SMTP delivery against an in-process mock server, auth, rate limits, migrations |
+| Real engine smoke | `$env:RUN_WHISPER_SMOKE=1; cd backend; .\.venv\Scripts\python.exe -m pytest tests\test_real_engine.py` | Real MP4 -> FFmpeg -> Faster-Whisper `tiny` (downloads the model once). Uses a tone, so it checks the pipeline, not word accuracy |
+| Frontend unit (Vitest) | `cd frontend; npm test` | Components, validation, formatting |
+| Browser e2e (Playwright) | `cd frontend; npx playwright install chromium; npm run e2e` | The real built app + API + worker + mock SMTP: upload, invalid files, processing, transcript edit/restore, summaries, notes, three DOCX downloads, email validation and confirmation, history, deletion, responsive widths, dark mode, 80 MB upload |
+| Lint / types | `ruff check .`, `npx pyright` (backend); `npm run lint`, `npm run typecheck` (frontend) | |
+| Dependency audit | `pip-audit -r requirements.txt`, `npm audit` | |
+
+`npm run e2e` resets `backend/storage-e2e`, starts a mock SMTP server (ports 8125/8126), API (8100), worker and Next.js (3100), and never contacts a real AI or mail service. Reports go to `frontend/playwright-report`; screenshots to `frontend/test-results/shots`; traces are kept for failures.

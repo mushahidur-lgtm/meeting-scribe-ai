@@ -12,3 +12,4 @@ av>=14,<17  # faster-whisper passes av.open(metadata_errors=...) which av>=17 re
 httpx>=0.27
 email-validator>=2.1
 itsdangerous>=2.2
+psycopg[binary]>=3.1  # PostgreSQL driver (set DATABASE_URL=postgresql+psycopg://...)

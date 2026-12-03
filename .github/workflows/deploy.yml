@@ -1,0 +1,30 @@
+# TEMPLATE. Builds and publishes images to GHCR, then (optionally) redeploys a single VM over SSH.
+# Nothing here runs automatically: trigger it manually once the repository secrets below exist
+# (the deploy job fails fast if they are missing).
+#   Secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY   (the VM needs Docker + the repo checked out at ~/meetingscribe)
+name: Deploy (manual template)
+on: { workflow_dispatch: {} }
+permissions: { contents: read, packages: write }
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: docker/build-push-action@v6
+        with: { context: backend, push: true, tags: "ghcr.io/${{ github.repository }}-api:latest" }
+      - uses: docker/build-push-action@v6
+        with: { context: frontend, push: true, tags: "ghcr.io/${{ github.repository }}-web:latest" }
+
+  deploy:
+    needs: images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: cd ~/meetingscribe && git pull --ff-only && docker compose up -d --build

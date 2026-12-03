@@ -44,7 +44,7 @@ def claim_next(db: Session) -> Job | None:
             .values(status="running", started_at=_now(), heartbeat_at=_now(), attempts=Job.attempts + 1)
         )
         db.commit()
-        if res.rowcount == 1:
+        if getattr(res, "rowcount", 0) == 1:
             db.refresh(job)
             return job
     return None

@@ -41,3 +41,5 @@ Thumbs.db
 graphify-out/
 storage-e2e/
 e2e/.fixtures/
+**/e2e/.fixtures/
+**/storage-e2e/

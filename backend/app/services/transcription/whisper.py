@@ -43,7 +43,7 @@ class WhisperEngine:
             if not text:
                 continue
             conf = math.exp(seg.avg_logprob) if seg.avg_logprob is not None else None
-            uncertain = seg.avg_logprob < LOW_LOGPROB or seg.no_speech_prob > HIGH_NO_SPEECH
+            uncertain = (seg.avg_logprob is not None and seg.avg_logprob < LOW_LOGPROB) or (seg.no_speech_prob or 0) > HIGH_NO_SPEECH
             segments.append(Segment(seg.start, seg.end, text, None, uncertain, conf))
             progress(min(seg.end / total, 1.0))
         return TranscriptionResult(segments, info.language, info.duration, self.model_name)
