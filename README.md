@@ -74,3 +74,7 @@ Details and the opt-in real-Whisper smoke test: [docs/TESTING.md](docs/TESTING.m
 ## Deployment
 
 GitHub Pages cannot host this app. Use the Docker Compose stack (Caddy, Next.js, FastAPI, worker, Postgres, shared volume) on any VM: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
