@@ -117,7 +117,8 @@ jobs:
         run: |
           $ws = Join-Path $env:RUNNER_TEMP 'ms-setup-test'
           New-Item -ItemType Directory $ws | Out-Null
-          git archive HEAD | tar -x -C $ws
+          git archive --format=zip -o "$ws.zip" HEAD
+          Expand-Archive -LiteralPath "$ws.zip" -DestinationPath $ws
           Push-Location $ws
           .\scripts\setup.ps1
           if ($LASTEXITCODE) { throw "setup failed" }
