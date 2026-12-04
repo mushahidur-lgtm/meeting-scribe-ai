@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     trusted_proxy_hops: int = 0  # number of reverse proxies in front (Next, Caddy...) that append X-Forwarded-For
     cors_origins: str = ""
 
+    # single-machine (local) mode: there is exactly one worker, so any job still "running" at worker start
+    # belongs to a worker that died (stop.ps1, crash, reboot). Requeue it immediately instead of waiting for
+    # the 30-minute stale timeout. Leave false when several workers share a database.
+    worker_requeue_on_start: bool = False
+    worker_heartbeat_file: str = ""  # default: <storage_dir>/worker.heartbeat; touched while the worker loop is alive
+
     @property
     def uploads_dir(self) -> Path:
         return self.storage_dir / "recordings"
@@ -56,6 +62,19 @@ class Settings(BaseSettings):
     @property
     def tmp_dir(self) -> Path:
         return self.storage_dir / "tmp"
+
+    @property
+    def heartbeat_path(self) -> Path:
+        return Path(self.worker_heartbeat_file) if self.worker_heartbeat_file else self.storage_dir / "worker.heartbeat"
+
+    @property
+    def external_ai(self) -> bool:
+        """True when transcript text is sent to a service outside this machine when notes are generated."""
+        if self.summary_provider == "anthropic":
+            return True
+        if self.summary_provider == "openai_compatible":
+            return not any(h in self.ai_base_url for h in ("localhost", "127.0.0.1", "[::1]"))
+        return False
 
     @property
     def smtp_configured(self) -> bool:

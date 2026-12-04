@@ -11,6 +11,14 @@ Recordings and transcripts are sensitive business data. We defend against: unaut
 | Documents | Sent to your SMTP provider only when you press Send. |
 Local processing is therefore **not** end-to-end private if an external AI provider is configured.
 
+## Local Windows mode (Stage 3)
+* The API and web UI listen on `127.0.0.1` only (`start.ps1` passes `--host 127.0.0.1` / `-H 127.0.0.1`; `next start` would otherwise bind all interfaces). A Playwright test asserts the ports are unreachable on the machine's LAN address.
+* CORS allows only `http://localhost:3000` (with credentials, for direct large uploads); other origins, including `127.0.0.1:3000`, receive no CORS headers.
+* The admin password is optional locally (`setup.ps1 -SetAdminPassword`); without it anyone able to reach `localhost` on this PC can use the app. Other local users on a shared PC are not isolated: set the password and use BitLocker.
+* Scripts read configuration through the app itself and print booleans, never secrets; `stop.ps1` only terminates processes whose recorded PID, creation time and command line match this folder.
+* Backups contain the database and recordings only (no `.env`, keys or SMTP passwords) and are **unencrypted**.
+* Repository hygiene: the git history was pattern-scanned for credentials (no dedicated scanner run locally; CI runs gitleaks); only placeholder values were found. The commit author name/e-mail is public in the history of the (currently public) repository.
+
 ## Controls implemented
 * Auth: `ADMIN_PASSWORD` -> signed, httpOnly, SameSite=Lax session cookie (12 h); constant-time compare; failed-login rate limit. Production refuses to start without a strong `SESSION_SECRET` and password, and refuses fake engines.
 * Uploads: required `Content-Length` and size cap before buffering, extension **and** magic-byte check, PyAV open + audio-stream check, sanitised names, random storage ids, temp files cleaned up.

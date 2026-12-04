@@ -43,3 +43,9 @@ storage-e2e/
 e2e/.fixtures/
 **/e2e/.fixtures/
 **/storage-e2e/
+
+# local (Windows) runtime state, logs and backups
+.run/
+logs/
+backups/
+storage/pre-restore-*/

@@ -15,39 +15,38 @@ Upload (drag and drop, progress, signature validation) · transcript with timest
 
 Honest limits: speaker **diarization is not bundled** (it needs pyannote and a Hugging Face token). Without it the transcript has no speaker labels, the UI says so, and you assign and rename speakers by hand. Notes are edited as plain text fields, not a rich-text editor.
 
-## Local setup (Windows PowerShell)
+## Quick start (Windows, local-first)
 
-Prerequisites: Python 3.11+ (3.12 recommended), Node 22+. FFmpeg is optional: a bundled binary (imageio-ffmpeg) is used if `ffmpeg` is not on PATH.
+Runs entirely on your PC at **http://localhost:3000**: no Docker, VPS, domain or paid hosting. Needs Python 3.12 (3.11-3.13 work) and Node.js 22+.
 
 ```powershell
-git clone <your-repo-url> meeting-scribe-ai
+git clone https://github.com/mushahidur-lgtm/meeting-scribe-ai.git
 cd meeting-scribe-ai
-Copy-Item .env.example backend\.env
-
-# Backend
-cd backend
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000      # terminal 1: API
-
-# Worker (separate terminal; does the transcription)
-.\.venv\Scripts\python.exe -m app.worker                             # terminal 2
-
-# Frontend (separate terminal)
-cd ..\frontend
-npm install
-npm run dev                                                           # http://localhost:3000
+powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1     # once
+powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1     # opens http://localhost:3000
 ```
 
-The dev server proxies `/api` to `http://127.0.0.1:8000`. **Large uploads bypass that proxy** (it resets long requests): create `frontend/.env.local` with
+| Command | Purpose |
+|---|---|
+| `.\scripts\status.ps1` | component health and storage locations |
+| `.\scripts\doctor.ps1` | diagnostics (no secrets printed) |
+| `.\scripts\stop.ps1` | stops only this app's processes |
+| `.\scripts\backup.ps1` | verified backup of database + recordings (`-Restore <zip>` to restore) |
 
+Transcription (Faster-Whisper) runs locally; the model downloads once on first use. Notes use `SUMMARY_PROVIDER=fake` (placeholder) until you configure a provider in `backend\.env`: with Anthropic the transcript **text** is sent to Anthropic, audio never leaves your PC. Full guide: [docs/LOCAL-WINDOWS.md](docs/LOCAL-WINDOWS.md). Spec compliance and gaps: [docs/TRACEABILITY.md](docs/TRACEABILITY.md), [docs/BACKLOG.md](docs/BACKLOG.md).
+
+<details><summary>Manual setup (what the scripts do)</summary>
+
+```powershell
+Copy-Item .env.example backend\.env     # then set CORS_ORIGINS=http://localhost:3000
+cd backend; py -3.12 -m venv .venv; .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000   # API
+.\.venv\Scripts\python.exe -m app.worker                                           # worker (second window)
+cd ..\frontend; npm ci; "NEXT_PUBLIC_API_ORIGIN=http://localhost:8000" | Set-Content .env.local
+npm run build; node node_modules\next\dist\bin\next start -H 127.0.0.1 -p 3000   # web (third window)
 ```
-NEXT_PUBLIC_API_ORIGIN=http://localhost:8000
-```
-
-and set `CORS_ORIGINS=http://localhost:3000` in `backend/.env`.
-
-For a quick demo without models or an AI key set `TRANSCRIPTION_ENGINE=fake` and `SUMMARY_PROVIDER=fake`. For real use leave the engine as `faster_whisper` (the model downloads on first use) and configure a summary provider in `backend/.env`.
+Large uploads bypass the Next.js proxy and go straight to `NEXT_PUBLIC_API_ORIGIN`, so open the app at `localhost`, not `127.0.0.1`.
+</details>
 
 ## Hardware requirements (local transcription)
 
@@ -64,7 +63,7 @@ These are rough planning figures, not benchmarks from this repository. Storage: 
 ## Tests
 
 ```powershell
-cd backend;  .\.venv\Scripts\python.exe -m pytest -q          # API, DB, security, DOCX, SMTP (mock server)
+cd backend;  .\.venv\Scripts\python.exe -m pytest -q          # API, DB, security, DOCX, SMTP (mock server), backup/restore
 cd frontend; npm test                                          # component tests (Vitest)
 cd frontend; npx playwright install chromium; npm run e2e      # browser tests against the real stack
 ```
@@ -73,7 +72,7 @@ Details and the opt-in real-Whisper smoke test: [docs/TESTING.md](docs/TESTING.m
 
 ## Deployment
 
-GitHub Pages cannot host this app. Use the Docker Compose stack (Caddy, Next.js, FastAPI, worker, Postgres, shared volume) on any VM: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+The Docker/VPS deployment is kept for possible future use and is **not needed** for local use. GitHub Pages cannot host this app. Use the Docker Compose stack (Caddy, Next.js, FastAPI, worker, Postgres, shared volume) on any VM: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## License
 

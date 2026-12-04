@@ -76,8 +76,7 @@ def get_settings_view(db: Session = Depends(get_db)):
             "email_configured": s.smtp_configured or s.email_backend == "console",
             "sender_email": s.sender_email,
             "max_upload_mb_cap": s.max_upload_mb,
-            "external_ai": s.summary_provider in ("anthropic",)
-            or (s.summary_provider == "openai_compatible" and "localhost" not in s.ai_base_url and "127.0.0.1" not in s.ai_base_url),
+            "external_ai": s.external_ai,
         },
     }
 
