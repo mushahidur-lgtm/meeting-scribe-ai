@@ -75,6 +75,9 @@ if (-not $NoInstall) {
     try {
         & $script:VenvPython -m pip install --disable-pip-version-check -r requirements-dev.txt
         if ($LASTEXITCODE -ne 0) { Stop-WithError 'pip install failed.' 'Check your internet connection and any proxy/VPN, then re-run setup. The message above shows the failing package.' }
+        # Catch dependency drift early (a newer transitive package conflicting with another) instead of at first request.
+        $chk = Invoke-Capture -Exe $script:VenvPython -Arguments @('-m', 'pip', 'check') -WorkDir $script:Backend
+        if ($chk.Code -ne 0) { Write-Warn ('pip check reports conflicting packages: ' + (($chk.Output -split "`r?`n" | Select-Object -First 3) -join ' | ') + ' - see docs\LOCAL-WINDOWS.md (Troubleshooting).') }
     } finally { Pop-Location }
     Write-Ok 'Backend dependencies installed.'
 
@@ -143,15 +146,7 @@ if ($SetAdminPassword) {
         $pa = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($a))
         $pb = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($b))
         if ($pa -ne $pb) { Stop-WithError 'The passwords do not match; nothing was changed.' }
-        if ($pa.Length -lt 8) { Stop-WithError 'Password must be at least 8 characters; nothing was changed.' }
-        if ($pa -match "[\r\n]") { Stop-WithError 'Password must not contain line breaks.' }
-        if ($pa.Contains('${')) { Stop-WithError 'Password must not contain the sequence ${ (the .env loader would treat it as a variable reference).' }
-        # Single-quoted dotenv value: no interpolation, so '#', '$', spaces and double quotes survive.
-        $quoted = "'" + ($pa -replace '\\', '\\' -replace "'", "\'") + "'"
-        $t = Read-TextFile $envFile
-        if ($t -match '(?m)^\s*ADMIN_PASSWORD\s*=') { $t = [regex]::Replace($t, '(?m)^\s*ADMIN_PASSWORD\s*=.*$', { param($m) "ADMIN_PASSWORD=$quoted" }) }
-        else { $t = $t.TrimEnd() + "`r`nADMIN_PASSWORD=$quoted`r`n" }
-        Write-TextFile $envFile $t
+        try { Set-AdminPasswordInEnv $envFile $pa } catch { Stop-WithError $_.Exception.Message }
         $pa = $null; $pb = $null
         $check = Get-AppInfo
         if ($check -and $check.admin_password_set) { Write-Ok 'Admin password saved to backend\.env (git-ignored). The web UI will ask for it at login.' }

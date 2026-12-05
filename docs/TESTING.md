@@ -16,6 +16,8 @@
 | What | Command |
 |---|---|
 | Script syntax (5.1 and 7, ASCII only) | `powershell -File .\scripts\check-syntax.ps1` and `pwsh -File .\scripts\check-syntax.ps1` |
+| Script helpers (admin-password dotenv quoting round-trip, tolerant JSON parsing); also run in the Windows CI job | `powershell -ExecutionPolicy Bypass -File .\scripts\test-lib.ps1` |
+| Dependency conflicts (setup warns; Windows CI fails) | `backend\.venv\Scripts\python.exe -m pip check` |
 | Backup / restore / worker recovery | `cd backend; .\.venv\Scripts\python.exe -m pytest tests\test_localdata.py -q` (includes a live WAL writer during backup) |
 | Real stack on localhost with a password (login, direct cross-origin upload with cookie, CORS, loopback-only binding) | start the app with `ADMIN_PASSWORD` set (and fake engines), then `$env:LOCAL_ADMIN_PASSWORD='...'; cd frontend; npm run e2e:local` |
 | Diagnostics of a running stack | `.\scripts\doctor.ps1 -RequireRunning` |

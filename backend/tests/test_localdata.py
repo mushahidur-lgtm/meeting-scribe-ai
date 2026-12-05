@@ -177,3 +177,38 @@ def test_worker_requeues_interrupted_jobs(env, client, uploaded, monkeypatch):
     with session_factory()() as db:
         assert db.scalars(select(Job)).first().status == "queued"
     run_worker()
+
+
+def test_restore_failure_rolls_back_previous_data(env, client, transcribed, monkeypatch):
+    s = localdata.get_settings()
+    db_path = localdata.sqlite_path(s)
+    archive = _backup(env, client)
+    from app import db
+
+    db.reset_engine()  # closes connections (checkpoints the WAL) before we snapshot bytes
+    s.heartbeat_path.unlink(missing_ok=True)
+    before = {p.name: p.read_bytes() for p in s.uploads_dir.rglob("*") if p.is_file()}
+    db_before = db_path.read_bytes()
+
+    def boom(archive, db_file, rec_root):
+        db_file.write_bytes(b"partial")
+        (rec_root / "half.bin").write_bytes(b"x")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(localdata, "_extract", boom)
+    with pytest.raises(localdata.DataError, match="put back unchanged"):
+        localdata.restore_backup(archive)
+    assert db_path.read_bytes() == db_before
+    assert {p.name: p.read_bytes() for p in s.uploads_dir.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("pw", ["p#ss $w\"ord\\x'y {braces}", "plain-pass-123", "with space & # $HOME"])
+def test_admin_password_dotenv_quoting_round_trips(env, monkeypatch, pw):
+    """Mirrors the quoting setup.ps1 -SetAdminPassword writes (single quotes; backslash and quote escaped)."""
+    quoted = "'" + pw.replace("\\", "\\\\").replace("'", "\\'") + "'"
+    envfile = env / "pw.env"
+    envfile.write_text("ADMIN_PASSWORD=" + quoted + "\n", encoding="utf-8")
+    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    from app.config import Settings
+
+    assert Settings(_env_file=str(envfile)).admin_password == pw

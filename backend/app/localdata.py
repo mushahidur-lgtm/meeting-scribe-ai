@@ -255,16 +255,48 @@ def restore_backup(archive: Path) -> dict:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     aside = root / f"pre-restore-{stamp}"
     aside.mkdir(parents=True, exist_ok=False)
-    moved: list[str] = []
-    for p in (db, db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")):
-        if p.exists():
-            shutil.move(str(p), str(aside / p.name))
-            moved.append(p.name)
-    if rec_root.exists():
-        shutil.move(str(rec_root), str(aside / "recordings"))
-        moved.append("recordings/")
-    db.parent.mkdir(parents=True, exist_ok=True)
-    rec_root.mkdir(parents=True, exist_ok=True)
+    moved: list[tuple[Path, Path]] = []  # (original, new location)
+    try:
+        for p in (db, db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")):
+            if p.exists():
+                shutil.move(str(p), str(aside / p.name))
+                moved.append((p, aside / p.name))
+        if rec_root.exists():
+            shutil.move(str(rec_root), str(aside / "recordings"))
+            moved.append((rec_root, aside / "recordings"))
+        db.parent.mkdir(parents=True, exist_ok=True)
+        rec_root.mkdir(parents=True, exist_ok=True)
+        restored = _extract(archive, db, rec_root)
+    except Exception as exc:
+        # Put the previous data back so a failed restore leaves the app as it was.
+        try:
+            db.unlink(missing_ok=True)
+            shutil.rmtree(rec_root, ignore_errors=True)
+            for orig, new in reversed(moved):
+                if new.exists():
+                    shutil.move(str(new), str(orig))
+        except OSError as rollback_exc:
+            raise DataError(
+                f"Restore failed ({exc}) and the automatic rollback failed ({rollback_exc}). Your previous data is intact in: {aside}"
+            ) from exc
+        msg = f"Restore failed ({exc}); your previous data was put back unchanged."
+        raise DataError(msg) from exc
+    con = sqlite3.connect(db)
+    try:
+        meetings = con.execute("SELECT count(*) FROM meetings").fetchone()[0]
+        transcripts = con.execute("SELECT count(*) FROM transcripts").fetchone()[0]
+    finally:
+        con.close()
+    return {
+        "restored_recordings": restored,
+        "meetings": meetings,
+        "transcripts": transcripts,
+        "previous_data_moved_to": str(aside),
+        "moved": [o.name + ("/" if n.is_dir() else "") for o, n in moved],
+    }
+
+
+def _extract(archive: Path, db: Path, rec_root: Path) -> int:
     restored = 0
     with zipfile.ZipFile(archive) as zf:
         db.write_bytes(zf.read(DB_ENTRY))
@@ -278,19 +310,7 @@ def restore_backup(archive: Path) -> dict:
             with zf.open(name) as src, target.open("wb") as out:
                 shutil.copyfileobj(src, out)
             restored += 1
-    con = sqlite3.connect(db)
-    try:
-        meetings = con.execute("SELECT count(*) FROM meetings").fetchone()[0]
-        transcripts = con.execute("SELECT count(*) FROM transcripts").fetchone()[0]
-    finally:
-        con.close()
-    return {
-        "restored_recordings": restored,
-        "meetings": meetings,
-        "transcripts": transcripts,
-        "previous_data_moved_to": str(aside),
-        "moved": moved,
-    }
+    return restored
 
 
 # ---------------------------------------------------------------- CLI

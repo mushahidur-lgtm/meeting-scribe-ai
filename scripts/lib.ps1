@@ -42,6 +42,24 @@ function Read-TextFile([string]$Path) {
     return [System.IO.File]::ReadAllText($Path)  # detects and strips a BOM
 }
 
+# Returns the dotenv line value for a password, or throws with the reason it is not acceptable.
+# Single-quoted dotenv value: no interpolation, so '#', '$', spaces and double quotes survive.
+function ConvertTo-DotenvPassword([string]$Plain) {
+    if ($Plain.Length -lt 8) { throw 'Password must be at least 8 characters; nothing was changed.' }
+    if ($Plain -match "[\r\n]") { throw 'Password must not contain line breaks.' }
+    if ($Plain.Contains('${')) { throw 'Password must not contain the sequence ${ (the .env loader would treat it as a variable reference).' }
+    return ("'" + ($Plain -replace '\\', '\\' -replace "'", "\'") + "'")
+}
+
+# Writes or replaces ADMIN_PASSWORD in an env file without touching other lines.
+function Set-AdminPasswordInEnv([string]$EnvFile, [string]$Plain) {
+    $quoted = ConvertTo-DotenvPassword $Plain
+    $t = Read-TextFile $EnvFile
+    if ($t -match '(?m)^\s*ADMIN_PASSWORD\s*=') { $t = [regex]::Replace($t, '(?m)^\s*ADMIN_PASSWORD\s*=.*$', { param($m) "ADMIN_PASSWORD=$quoted" }) }
+    else { $t = $t.TrimEnd() + "`r`nADMIN_PASSWORD=$quoted`r`n" }
+    Write-TextFile $EnvFile $t
+}
+
 # ------------------------------------------------------------------ native commands
 function Invoke-Capture {
     # Run a native command, return @{ Code; Output } without letting stderr become a terminating error on 5.1.
@@ -106,9 +124,20 @@ function Test-PythonSupported([version]$V) { return ($V.Major -eq 3 -and $V.Mino
 
 # Python may print warnings to stderr, which Invoke-Capture merges into the output; keep only the JSON object.
 function ConvertFrom-JsonLoose([string]$Text) {
-    $a = $Text.IndexOf('{'); $b = $Text.LastIndexOf('}')
-    if ($a -lt 0 -or $b -le $a) { throw 'no JSON object in output' }
-    return ($Text.Substring($a, $b - $a + 1) | ConvertFrom-Json)
+    # Try each line starting with '{' as the start and each '}' (last first) as the end, so stray braces in warnings are skipped.
+    $ends = @()
+    for ($i = $Text.Length - 1; $i -ge 0; $i--) { if ($Text[$i] -eq '}') { $ends += $i } }
+    $pos = 0
+    foreach ($line in ($Text -split "`n")) {
+        if ($line.StartsWith('{')) {
+            foreach ($e in $ends) {
+                if ($e -le $pos) { break }
+                try { return ($Text.Substring($pos, $e - $pos + 1) | ConvertFrom-Json -ErrorAction Stop) } catch { }
+            }
+        }
+        $pos += $line.Length + 1
+    }
+    throw 'no JSON object in output'
 }
 
 # Resolved, non-secret configuration as the app itself sees it (relative paths, process-env overrides, defaults).

@@ -147,6 +147,13 @@ jobs:
           backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
           npm ci --prefix frontend
 
+      - name: Script helper self-test (admin password quoting, tolerant JSON parsing)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-lib.ps1
+
+      - name: Dependency conflict check
+        run: backend\.venv\Scripts\python.exe -m pip check
+
       - name: Backend lint and tests
         working-directory: backend
         run: |
