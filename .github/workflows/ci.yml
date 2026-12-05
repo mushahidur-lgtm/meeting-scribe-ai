@@ -86,3 +86,138 @@ jobs:
         with: { context: backend, push: false, cache-from: type=gha, cache-to: "type=gha,mode=max" }
       - uses: docker/build-push-action@v6
         with: { context: frontend, push: false }
+
+  windows:
+    # Windows-native validation of the local (non-Docker) install path: scripts, setup, start/stop, tests, e2e.
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # Process env overrides backend\.env: CI never uses real engines, AI keys or SMTP.
+      TRANSCRIPTION_ENGINE: fake
+      SUMMARY_PROVIDER: fake
+      EMAIL_BACKEND: console
+      RATE_LIMIT_PER_MINUTE: "1000"
+      FAKE_ENGINE_DELAY: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+
+      - name: PowerShell syntax (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\scripts\check-syntax.ps1
+      - name: PowerShell syntax (PowerShell 7)
+        shell: pwsh
+        run: .\scripts\check-syntax.ps1
+
+      - name: setup.ps1 in an isolated copy (fresh clone simulation, Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $ws = Join-Path $env:RUNNER_TEMP 'ms-setup-test'
+          New-Item -ItemType Directory $ws | Out-Null
+          git archive --format=zip -o "$ws.zip" HEAD
+          Expand-Archive -LiteralPath "$ws.zip" -DestinationPath $ws
+          Push-Location $ws
+          .\scripts\setup.ps1
+          if ($LASTEXITCODE) { throw "setup failed" }
+          if (-not (Test-Path backend\.env)) { throw "backend\.env not created" }
+          if (-not (Test-Path frontend\.env.local)) { throw "frontend\.env.local not created" }
+          # No BOM, expected values
+          $b = [IO.File]::ReadAllBytes("$ws\backend\.env"); if ($b[0] -eq 0xEF -or $b[0] -eq 0xFF) { throw "env file has a BOM / wrong encoding" }
+          # Existing configuration must be preserved on re-run
+          Add-Content backend\.env "AI_API_KEY=sentinel-keep-me"
+          $before = Get-Content backend\.env -Raw
+          .\scripts\setup.ps1 -NoInstall
+          $after = Get-Content backend\.env -Raw
+          if ($before -ne $after) { throw "setup.ps1 modified an existing backend\.env" }
+          # The app itself must load what setup wrote
+          Push-Location backend
+          $info = .\.venv\Scripts\python.exe -m app.localdata info | ConvertFrom-Json
+          Pop-Location
+          if ($info.cors_origins -ne 'http://localhost:3000') { throw "CORS not configured: $($info.cors_origins)" }
+          if ($info.session_secret_is_default) { throw "session secret was not generated" }
+          Pop-Location
+
+      - name: Install dependencies in the checkout
+        shell: pwsh
+        run: |
+          python -m venv backend\.venv
+          backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+          npm ci --prefix frontend
+
+      - name: Script helper self-test (admin password quoting, tolerant JSON parsing)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-lib.ps1
+
+      - name: Dependency conflict check
+        run: backend\.venv\Scripts\python.exe -m pip check
+
+      - name: Backend lint and tests
+        working-directory: backend
+        run: |
+          .\.venv\Scripts\python.exe -m ruff check .
+          .\.venv\Scripts\python.exe -m ruff format --check .
+          .\.venv\Scripts\python.exe -m pytest -q
+      - name: Frontend lint, types, unit tests
+        working-directory: frontend
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+      - name: Playwright (isolated stack on ports 3100/8100)
+        working-directory: frontend
+        env: { CI: "true", E2E_PYTHON: '${{ github.workspace }}/backend/.venv/Scripts/python.exe' }
+        run: |
+          npx playwright install chromium
+          npm run e2e
+
+      - name: Real start.ps1 stack, local e2e (auth + direct upload on localhost), shutdown
+        shell: pwsh
+        env:
+          ADMIN_PASSWORD: ci-test-password-1
+          STORAGE_DIR: ${{ runner.temp }}\ms-storage
+          DATABASE_URL: sqlite:///${{ runner.temp }}/ms-storage/ci.db
+          CORS_ORIGINS: http://localhost:3000
+          NEXT_PUBLIC_API_ORIGIN: http://localhost:8000
+        run: |
+          Copy-Item .env.example backend\.env
+          Set-Content frontend\.env.local 'NEXT_PUBLIC_API_ORIGIN=http://localhost:8000'
+          .\scripts\start.ps1 -NoBrowser
+          if ($LASTEXITCODE) { throw "start failed" }
+          .\scripts\doctor.ps1 -RequireRunning
+          .\scripts\status.ps1
+          $env:LOCAL_ADMIN_PASSWORD = 'ci-test-password-1'
+          Push-Location frontend
+          npm run e2e:local
+          $e2e = $LASTEXITCODE
+          Pop-Location
+          # backup and verify while the stack is up
+          .\scripts\backup.ps1 -Destination "$env:RUNNER_TEMP\ms-backups"
+          .\scripts\stop.ps1
+          if ($LASTEXITCODE) { throw "stop failed" }
+          # nothing of ours may remain
+          foreach ($p in 8000, 3000) { if (Get-NetTCPConnection -State Listen -LocalPort $p -ErrorAction SilentlyContinue) { throw "port $p still in use after stop" } }
+          $left = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like "*$($PWD.Path)*" -and $_.ProcessId -ne $PID -and $_.Name -match 'python|node' }
+          if ($left) { $left | Format-Table ProcessId, Name, CommandLine; throw "orphaned project processes after stop" }
+          if ($e2e) { throw "local e2e failed" }
+
+      - name: Real Faster-Whisper smoke test (pipeline validation, not accuracy)
+        shell: pwsh
+        working-directory: backend
+        env: { RUN_WHISPER_SMOKE: "1", TRANSCRIPTION_ENGINE: faster_whisper }
+        run: .\.venv\Scripts\python.exe -m pytest tests\test_real_engine.py -q
+        continue-on-error: true   # model download from Hugging Face can be flaky; the result is still reported
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-playwright
+          path: |
+            frontend/playwright-report
+            frontend/playwright-report-local
+            frontend/test-results
+            frontend/test-results-local
+            logs
+          retention-days: 7
